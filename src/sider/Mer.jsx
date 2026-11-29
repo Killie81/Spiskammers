@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { supabase, rpc } from '../supabase.js';
+import { supabase, rpc, spørClaude } from '../supabase.js';
+import { kjedeNavn } from '../priser.js';
 import { kr, leggTilDager, ukeStart } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
 
@@ -36,6 +37,39 @@ export default function Mer({ husstand, setHusstand, vis }) {
     if (error) return vis(error.message);
     setHusstand(data);
   }
+
+  // Butikker og bonus: hvilke butikker i 9300/9303 dere bruker, og hva dere får tilbake.
+  const [funnetButikker, setFunnetButikker] = useState(null);
+  const [henterButikker, setHenterButikker] = useState(false);
+  const [bonus, setBonus] = useState({ trumf: String(husstand.trumf_prosent ?? 1), coop: String(husstand.coop_prosent ?? 5) });
+  async function finnButikker() {
+    setHenterButikker(true);
+    try {
+      // Finnsnes sentrum; 15 km rekker over begge postnumrene.
+      const r = await spørClaude({ modus: 'butikker', lat: 69.2297, lng: 17.9806, km: 15 });
+      const alle = r.butikker || [];
+      const lokale = alle.filter((b) => b.postnr === '9300' || b.postnr === '9303');
+      setFunnetButikker(lokale.length ? lokale : alle);
+      if (!lokale.length) vis('Fant ingen butikker merket 9300/9303 – viser alle innen 15 km');
+    } catch (e) { vis(`Kunne ikke hente butikker: ${e.message}`); }
+    setHenterButikker(false);
+  }
+  async function lagreHusstand(endring) {
+    const { data, error } = await supabase.from('husstand').update(endring).eq('id', husstand.id).select().single();
+    if (error) return vis(error.message);
+    setHusstand(data);
+  }
+  const valgtButikk = (b) => (husstand.butikker || []).some((x) => String(x.id) === String(b.id));
+  const byttButikk = (b) => lagreHusstand({
+    butikker: valgtButikk(b)
+      ? husstand.butikker.filter((x) => String(x.id) !== String(b.id))
+      : [...(husstand.butikker || []), { id: b.id, navn: b.navn, kjede: b.kjede, adresse: b.adresse }],
+    prisvalg: null,
+  });
+  const lagreBonus = () => lagreHusstand({
+    trumf_prosent: Math.max(0, Number(String(bonus.trumf).replace(',', '.')) || 0),
+    coop_prosent: Math.max(0, Number(String(bonus.coop).replace(',', '.')) || 0),
+  });
 
   // Prøvetid: start statistikken på nytt.
   const [bekreftNullstill, setBekreftNullstill] = useState(false);
@@ -123,6 +157,31 @@ export default function Mer({ husstand, setHusstand, vis }) {
           <input placeholder="Tom vekt (g)" inputMode="decimal" value={ny.vekt} onChange={(e) => setNy({ ...ny, vekt: e.target.value.replace(',', '.') })} aria-label="Tom vekt i gram" />
           <button type="submit" className="primær">Legg til</button>
         </form>
+      </div>
+      <div className="kort skjema">
+        <h2>Butikker og bonus</h2>
+        <p className="dempet">Handlelisten sammenligner prisene i butikkene dere velger her, og foreslår den som er billigst for hele handelen.</p>
+        <ul className="beholderliste">
+          {(funnetButikker || husstand.butikker || []).map((b) => (
+            <li key={b.id}>
+              <label className="avkryss butikkvalg">
+                <input type="checkbox" checked={valgtButikk(b)} onChange={() => byttButikk(b)} />
+                <span>{b.navn}<small>{[kjedeNavn(b.kjede), b.adresse].filter(Boolean).join(' · ')}</small></span>
+              </label>
+            </li>
+          ))}
+          {!funnetButikker && !(husstand.butikker || []).length && <li className="dempet">Ingen butikker valgt ennå.</li>}
+        </ul>
+        <div className="valg">
+          <button type="button" disabled={henterButikker} onClick={finnButikker}>
+            {henterButikker ? 'Henter …' : funnetButikker ? 'Hent på nytt' : 'Finn butikker i 9300 og 9303'}
+          </button>
+        </div>
+        <div className="to">
+          <label>Trumf-bonus (%)<input inputMode="decimal" value={bonus.trumf} onChange={(e) => setBonus({ ...bonus, trumf: e.target.value })} onBlur={lagreBonus} /></label>
+          <label>Coop kjøpeutbytte (%)<input inputMode="decimal" value={bonus.coop} onChange={(e) => setBonus({ ...bonus, coop: e.target.value })} onBlur={lagreBonus} /></label>
+        </div>
+        <p className="dempet liten-tekst">Trumf gjelder Kiwi, Meny, Spar og Joker (3 % på Trippel-Trumf-torsdager). Kjøpeutbyttet gjelder Extra, Prix, Obs og Coop Marked.</p>
       </div>
       <div className="kort skjema">
         <h2>Familien</h2>

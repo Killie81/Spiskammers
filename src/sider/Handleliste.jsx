@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { supabase, rpc, hentLager } from '../supabase.js';
+import { supabase, rpc, hentLager, spørClaude } from '../supabase.js';
 import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteHandledag, stedNavn } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
+import { kr } from '../format.js';
+import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf } from '../priser.js';
 
 // Lite kameraikon på raden: bildet tas i handlevogna og leses av Claude.
 function KurvFoto({ onFil, laster, etikett, stor }) {
@@ -17,7 +19,7 @@ function KurvFoto({ onFil, laster, etikett, stor }) {
 
 const KILDE = { forslag: 'Forslag', fast: 'Fast', manuell: 'Lagt til', oppskrift: 'Oppskrift' };
 
-export default function Handleliste({ husstand, vis, gåTil }) {
+export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
   const [varer, setVarer] = useState(null);
   const [lager, setLager] = useState([]);
   const [ny, setNy] = useState('');
@@ -29,10 +31,11 @@ export default function Handleliste({ husstand, vis, gåTil }) {
   const [oppdaterer, setOppdaterer] = useState(false);
   const [kurv, setKurv] = useState([]);
   const [laster, setLaster] = useState({}); // rad-id (eller 'ekstra') → bildet leses
+  const [henterPriser, setHenterPriser] = useState(false);
 
   const last = useCallback(async () => {
     const [{ data, error }, l, k] = await Promise.all([
-      supabase.from('handleliste_vare').select('*').eq('status', 'aktiv').order('opprettet'),
+      supabase.from('handleliste_vare').select('*, produkt:produkt_id(ean, kassal_ean)').eq('status', 'aktiv').order('opprettet'),
       hentLager().catch(() => []),
       hentKurv().catch(() => []),
     ]);
@@ -54,6 +57,44 @@ export default function Handleliste({ husstand, vis, gåTil }) {
     endre(id, felt);
     const { error } = await supabase.from('handleliste_vare').update(felt).eq('id', id);
     if (error) { vis(`Kunne ikke lagre: ${error.message}`); last(); }
+  }
+
+  // ---------- Priser: hvilken av butikkene våre er billigst for listen? ----------
+  const kjeder = [...new Set((husstand.butikker || []).map((b) => b.kjede))];
+  const handledato = (() => { const d = nesteHandledag(husstand.handledag ?? 4, husstand.handletime ?? 14); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const prisvalg = husstand.prisvalg || null;
+  const valgtKjede = prisvalg?.valgt && kjeder.includes(prisvalg.valgt) ? prisvalg.valgt : null;
+  const butikkNavn = (k) => (husstand.butikker || []).find((b) => b.kjede === k)?.navn || kjedeNavn(k);
+
+  async function lagrePrisvalg(pv) {
+    setHusstand({ ...husstand, prisvalg: pv });
+    const { error } = await supabase.from('husstand').update({ prisvalg: pv }).eq('id', husstand.id);
+    if (error) vis(`Kunne ikke lagre butikkvalget: ${error.message}`);
+  }
+
+  async function sammenlignPriser() {
+    if (!varer?.length) return;
+    setHenterPriser(true);
+    try {
+      const r = await spørClaude({
+        modus: 'priser',
+        varer: varer.map((v) => ({ id: v.id, navn: v.navn, ean: v.produkt?.ean || v.produkt?.kassal_ean || v.pris_ean || null })),
+      });
+      const nye = varer.map((v) => (r.varer?.[v.id] ? { ...v, priser: r.varer[v.id].priser, pris_ean: r.varer[v.id].ean } : v));
+      setVarer(nye);
+      // Lagre prisene på radene, og husk hvilken vare et navn ble slått opp som.
+      await Promise.all(nye.filter((v) => r.varer?.[v.id]).map((v) => Promise.all([
+        supabase.from('handleliste_vare').update({ priser: v.priser, pris_ean: v.pris_ean }).eq('id', v.id),
+        v.produkt_id && !v.produkt?.ean && v.pris_ean ? supabase.from('produkt').update({ kassal_ean: v.pris_ean }).eq('id', v.produkt_id) : null,
+      ])));
+      const rangering = sammenlign(nye, kjeder, husstand, handledato);
+      const funnet = nye.filter((v) => v.priser && Object.keys(v.priser).length).length;
+      await lagrePrisvalg({ tid: new Date().toISOString(), valgt: rangering[0]?.kjede || null, funnet, av: nye.length });
+      vis(rangering[0] ? `Billigst: ${butikkNavn(rangering[0].kjede)}` : 'Fant ingen priser');
+    } catch (e) {
+      vis(`Kunne ikke hente priser: ${e.message}`);
+    }
+    setHenterPriser(false);
   }
 
   const kurvFor = (id) => kurv.find((k) => k.handleliste_id === id);
@@ -145,6 +186,16 @@ export default function Handleliste({ husstand, vis, gåTil }) {
           {kurvFor(v.id)
             ? <small className="kurvinfo"><Ikon navn="kamera" størrelse={13} /> {kurvTekst(kurvFor(v.id))}</small>
             : !stor && v.begrunnelse && <small>{v.begrunnelse}</small>}
+          {valgtKjede && !v.avkrysset && (() => {
+            const her = v.priser?.[valgtKjede]?.pris;
+            const annet = billigereAnnetSted(v, valgtKjede, kjeder, husstand, handledato);
+            return (
+              <>
+                {typeof her === 'number' && <small className="prisinfo">{kr(her * (v.antall || 1))} kr hos {kjedeNavn(valgtKjede)}</small>}
+                {annet && <small className="billigere">{annet.prosent} % billigere på {butikkNavn(annet.kjede)}: {kr(annet.pris)} kr</small>}
+              </>
+            );
+          })()}
         </span>
         {!stor && <span className={`kilde kilde-${v.kilde}`}>{v.kilde === 'fast' && <Ikon navn="stjerne" størrelse={12} />}{KILDE[v.kilde]}</span>}
       </button>
@@ -181,6 +232,16 @@ export default function Handleliste({ husstand, vis, gåTil }) {
           <Ikon navn="oppdater" størrelse={18} /> {oppdaterer ? 'Beregner …' : 'Oppdater forslag'}
         </button>
       </div>
+
+      {!tur && varer?.length > 0 && (
+        kjeder.length ? (
+          <PrisKort rangering={sammenlign(varer, kjeder, husstand, handledato)} valgt={valgtKjede} prisvalg={prisvalg}
+            butikkNavn={butikkNavn} henter={henterPriser} onHent={sammenlignPriser} trippel={erTrippelTrumf(handledato)}
+            onVelg={(k) => lagrePrisvalg({ ...(prisvalg || {}), valgt: k })} />
+        ) : (
+          <button type="button" className="lenke pris-oppsett" onClick={() => gåTil('mer')}>Velg butikkene dere handler i under Mer for å sammenligne priser</button>
+        )
+      )}
 
       {kurv.length > 0 && !ferdig && (
         <div className="banner rolig">
@@ -269,6 +330,39 @@ export default function Handleliste({ husstand, vis, gåTil }) {
 }
 
 // Fullskjerm i butikken: store linjer, avkryssede nederst, skjermen holdes på.
+function PrisKort({ rangering, valgt, prisvalg, butikkNavn, henter, onHent, onVelg, trippel }) {
+  const harPriser = prisvalg?.tid && rangering.some((r) => r.sum > 0);
+  const billigst = rangering[0];
+  return (
+    <div className="kort priskort">
+      <div className="priskort-hode">
+        <span><b>Hvor er det billigst?</b>
+          <small className="dempet">{harPriser
+            ? `${prisvalg.funnet ?? '?'} av ${prisvalg.av ?? '?'} varer funnet · ${new Date(prisvalg.tid).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+            : 'Priser fra Kassalapp for butikkene deres'}</small></span>
+        <button type="button" className="sekundær liten" disabled={henter} onClick={onHent}>
+          {henter ? <><span className="spinn" /> Henter …</> : harPriser ? 'Oppdater' : 'Sammenlign priser'}
+        </button>
+      </div>
+      {trippel && <p className="trippel">Trippel-Trumf på handledagen: 3 % Trumf-bonus</p>}
+      {harPriser && (
+        <ul className="kjedeliste">
+          {rangering.map((r) => (
+            <li key={r.kjede}>
+              <button type="button" className={r.kjede === valgt ? 'på' : ''} onClick={() => onVelg(r.kjede)}>
+                <span><b>{butikkNavn(r.kjede)}</b>{r.kjede === billigst.kjede && r.dekning >= 0.6 && <em>Billigst</em>}
+                  <small className="dempet">{r.bonus ? `etter ${String(r.bonus).replace('.', ',')} % bonus · ` : ''}{Math.round(r.dekning * 100)} % av varene har pris{r.anslått ? `, ${r.anslått} anslått` : ''}</small></span>
+                <span className="beløp"><b>{kr(r.netto)} kr</b>{r.kjede !== billigst.kjede && <small>+{kr(r.netto - billigst.netto)}</small>}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {harPriser && <p className="dempet liten-tekst">Trykk på en butikk for å handle der. Varer som er minst 20 % billigere et annet sted, merkes i listen.</p>}
+    </div>
+  );
+}
+
 function EkstraRad({ k, onFjern, stor }) {
   return (
     <li className={`hrad tatt ekstra${stor ? ' stor' : ''}`}>

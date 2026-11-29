@@ -135,6 +135,70 @@ async function hentSide(url: string): Promise<string> {
   return `${ld.slice(0, 15_000)}\n${tekst.slice(0, 25_000)}`;
 }
 
+// ---------- Kassalapp: butikker og priser ----------
+// Nøkkelen ligger som hemmelighet (KASSALAPP_API_KEY) i Supabase, aldri i appen.
+const KASSAL = "https://kassal.app/api/v1";
+
+type PrisVare = { id: string; navn: string; ean?: string | null };
+
+// Kjedekoder skrives litt ulikt for butikker og produkter («KIWI», «kiwi», «MENY_NO», «coop_extra»). Gjør dem like.
+const kjede = (k: unknown) => String(k ?? "").toLowerCase().replace(/_no$/, "").replace(/[^a-z0-9]+/g, "_");
+
+async function kassal(sti: string, nøkkel: string): Promise<any> {
+  for (let forsøk = 0; forsøk < 3; forsøk++) {
+    const svar = await fetch(`${KASSAL}${sti}`, { headers: { Authorization: `Bearer ${nøkkel}`, Accept: "application/json" } });
+    if (svar.status === 429) { await new Promise((r) => setTimeout(r, 1000 * (Number(svar.headers.get("retry-after")) || 2))); continue; }
+    if (svar.status === 404) return null;
+    if (!svar.ok) throw new Error(`Kassalapp svarte ${svar.status}`);
+    return await svar.json();
+  }
+  throw new Error("Kassalapp: for mange forespørsler");
+}
+
+// Priser per kjede for én strekkode.
+async function priserForEan(ean: string, nøkkel: string) {
+  const r = await kassal(`/products/ean/${encodeURIComponent(ean)}`, nøkkel);
+  const produkter = r?.data?.products ?? [];
+  const priser: Record<string, { pris: number; navn: string }> = {};
+  for (const p of produkter) {
+    const pris = typeof p.current_price === "number" ? p.current_price : p.current_price?.price;
+    const k = kjede(p.store?.code ?? p.store?.name);
+    if (k && typeof pris === "number" && pris > 0 && (!priser[k] || pris < priser[k].pris)) priser[k] = { pris, navn: p.name };
+  }
+  return priser;
+}
+
+// Vare uten strekkode: søk på navnet og velg varen flest kjeder fører, med navn som ligner.
+async function finnEan(navn: string, nøkkel: string): Promise<string | null> {
+  const r = await kassal(`/products?search=${encodeURIComponent(navn)}&size=40&exclude_without_ean=1`, nøkkel);
+  const ord = navn.toLowerCase().split(/\s+/).filter((o) => o.length > 2);
+  const poeng = new Map<string, number>();
+  for (const p of r?.data ?? []) {
+    if (!p.ean) continue;
+    const n = String(p.name ?? "").toLowerCase();
+    const treff = ord.filter((o) => n.includes(o)).length;
+    if (ord.length && !treff) continue;
+    poeng.set(p.ean, (poeng.get(p.ean) ?? 0) + 1 + treff * 2);
+  }
+  return [...poeng.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+async function priserForVarer(varer: PrisVare[], nøkkel: string) {
+  const ut: Record<string, { ean: string | null; priser: Record<string, { pris: number; navn: string }> }> = {};
+  let i = 0;
+  // Fire om gangen, så vi holder oss innenfor Kassalapps grenser.
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (i < varer.length) {
+      const v = varer[i++];
+      try {
+        const ean = v.ean || await finnEan(v.navn, nøkkel);
+        ut[v.id] = { ean, priser: ean ? await priserForEan(ean, nøkkel) : {} };
+      } catch { ut[v.id] = { ean: v.ean ?? null, priser: {} }; }
+    }
+  }));
+  return ut;
+}
+
 // Supabase gir funksjonen prosjektets offentlige nøkkel, enten som gammel anon-nøkkel eller ny publishable-nøkkel.
 function offentligNøkkel(): string {
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
@@ -160,6 +224,32 @@ Deno.serve(async (req) => {
   const { data: bruker, error: authFeil } = await sb.auth.getUser(token);
   if (authFeil || !bruker?.user) return json({ feil: "Ikke innlogget" }, 401);
 
+  let input: { modus: string; bilde?: string; tekst?: string; url?: string; lager?: LagerLinje[]; favoritter?: string[]; ønske?: string; antall?: number; mediaType?: string; ean?: string | null; kandidater?: Kandidat[]; beholdere?: Beholder[]; kurv?: KurvVare[] };
+  try { input = await req.json(); } catch { return json({ feil: "Ugyldig forespørsel" }, 400); }
+
+  // Kassalapp-modusene trenger ikke Claude.
+  if (input?.modus === "butikker" || input?.modus === "priser") {
+    const nøkkel = (Deno.env.get("KASSALAPP_API_KEY") ?? "").trim();
+    if (!/^[A-Za-z0-9|_.-]{20,}$/.test(nøkkel)) return json({ feil: "KASSALAPP_API_KEY mangler eller har feil format i Supabase" }, 500);
+    const inn = input as unknown as { lat?: number; lng?: number; km?: number; varer?: PrisVare[] };
+    try {
+      if (input.modus === "butikker") {
+        const r = await kassal(`/physical-stores?lat=${Number(inn.lat)}&lng=${Number(inn.lng)}&km=${Math.min(Number(inn.km) || 10, 50)}&size=100`, nøkkel);
+        const butikker = (r?.data ?? []).map((b: any) => ({
+          id: b.id, navn: b.name, kjede: kjede(b.group ?? b.chain),
+          adresse: typeof b.address === "string" ? b.address : [b.address?.street, b.address?.zip, b.address?.city].filter(Boolean).join(", "),
+          // Postnummeret kan ligge i adressen eller i egne felt; let i hele butikkposten.
+          postnr: JSON.stringify(b).match(/\b(9300|9303)\b/)?.[0] ?? (String(b.zip ?? b.postal_code ?? b.address?.zip ?? "") || null),
+        }));
+        return json({ resultat: { butikker } });
+      }
+      const varer = (inn.varer ?? []).filter((v) => v?.id && v?.navn).slice(0, 80);
+      return json({ resultat: { varer: await priserForVarer(varer, nøkkel) } });
+    } catch (e) {
+      return json({ feil: (e as Error).message }, 502);
+    }
+  }
+
   const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim();
   if (!key) return json({ feil: "ANTHROPIC_API_KEY mangler i Supabase" }, 500);
   // En gyldig nøkkel er én sammenhengende tekst som starter med sk-ant-. Sjekk før bruk, så nøkkelen aldri havner i en feilmelding.
@@ -167,8 +257,6 @@ Deno.serve(async (req) => {
     return json({ feil: "ANTHROPIC_API_KEY i Supabase har feil format. Lim inn bare nøkkelen (sk-ant-…), uten annen tekst." }, 500);
   }
 
-  let input: { modus: string; bilde?: string; tekst?: string; url?: string; lager?: LagerLinje[]; favoritter?: string[]; ønske?: string; antall?: number; mediaType?: string; ean?: string | null; kandidater?: Kandidat[]; beholdere?: Beholder[]; kurv?: KurvVare[] };
-  try { input = await req.json(); } catch { return json({ feil: "Ugyldig forespørsel" }, 400); }
   const utenBilde = input?.modus === "middag" || (input?.modus === "oppskrift" && (input.tekst || input.url));
   if (!input?.bilde && !utenBilde) return json({ feil: "Bilde mangler" }, 400);
 
