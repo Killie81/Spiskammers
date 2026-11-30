@@ -450,3 +450,22 @@ summary { min-height: 48px; display: flex; align-items: center; color: var(--sof
 .oppskrift > .valg { margin-bottom: 8px; }
 textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--flate); color: var(--ink); resize: vertical; line-height: 1.5; }
 .oppskriftliste .navn b svg { fill: currentColor; }
+
+/* Priser */
+.priskort { display: grid; gap: 10px; margin-bottom: 14px; }
+.priskort-hode { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.priskort-hode > span { display: grid; gap: 2px; }
+.priskort-hode .sekundær { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.kjedeliste { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.kjedeliste button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--flate); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kjedeliste button.på { border-color: var(--fjord); background: var(--fjord-svak); }
+.kjedeliste button > span:first-child { display: grid; gap: 2px; }
+.kjedeliste em { justify-self: start; font-style: normal; margin: 2px 0; padding: 2px 8px; border-radius: 999px; background: var(--fjord); color: #fff; font-size: 12px; font-weight: 700; }
+.kjedeliste .beløp { display: grid; text-align: right; flex: none; }
+.kjedeliste .beløp small { color: var(--soft); font-size: 13px; }
+.trippel { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--rav-svak); color: var(--rav); font-weight: 700; }
+.liten-tekst { font-size: 13px; margin: 0; }
+.pris-oppsett { display: block; margin: 0 0 12px; text-align: left; }
+.hrad-tekst small.prisinfo { color: var(--soft); text-decoration: none; }
+.hrad-tekst small.billigere { color: var(--rav); font-weight: 700; text-decoration: none; }
+.butikkvalg { background: none; padding: 4px 0; } .butikkvalg span { font-weight: 600; }
