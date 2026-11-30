@@ -32,6 +32,12 @@ export function bonusProsent(kjede, husstand, dato) {
 }
 export const erTrippelTrumf = (dato) => TRIPPEL_TRUMF.includes(dato);
 
+// Pris for en vare hos en kjede. Kassalapp har én felles Coop-pris («coop») for Extra, Prix, Obs osv.
+export function prisHos(v, k) {
+  const p = v.priser?.[k]?.pris ?? (k.startsWith('coop_') ? v.priser?.coop?.pris : undefined);
+  return typeof p === 'number' ? p : null;
+}
+
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
 // Sum per kjede for listen. Mangler en pris hos en kjede, brukes medianen fra de andre kjedene, så summene kan sammenlignes.
@@ -40,10 +46,10 @@ export function sammenlign(varer, kjeder, husstand, dato) {
   const rader = kjeder.map((k) => {
     let sum = 0; let funnet = 0; let anslått = 0;
     for (const v of medPris) {
-      const p = v.priser[k]?.pris;
-      if (typeof p === 'number') { sum += p * (v.antall || 1); funnet++; }
+      const p = prisHos(v, k);
+      if (p != null) { sum += p * (v.antall || 1); funnet++; }
       else {
-        const m = median(kjeder.map((x) => v.priser[x]?.pris).filter((x) => typeof x === 'number'));
+        const m = median(kjeder.map((x) => prisHos(v, x)).filter((x) => x != null));
         if (m != null) { sum += m * (v.antall || 1); anslått++; }
       }
     }
@@ -56,14 +62,14 @@ export function sammenlign(varer, kjeder, husstand, dato) {
 
 // Er varen minst 20 % billigere i en annen av butikkene (etter bonus)?
 export function billigereAnnetSted(v, valgt, kjeder, husstand, dato, grense = 0.2) {
-  const pris = v.priser?.[valgt]?.pris;
-  if (typeof pris !== 'number') return null;
+  const pris = prisHos(v, valgt);
+  if (pris == null) return null;
   const netto = (k, p) => p * (1 - bonusProsent(k, husstand, dato) / 100);
   const her = netto(valgt, pris);
   let best = null;
   for (const k of kjeder) {
-    const p = v.priser?.[k]?.pris;
-    if (k === valgt || typeof p !== 'number') continue;
+    const p = prisHos(v, k);
+    if (k === valgt || p == null) continue;
     const n = netto(k, p);
     if (n <= her * (1 - grense) && (!best || n < best.netto)) best = { kjede: k, pris: p, netto: n, prosent: Math.round((1 - n / her) * 100) };
   }
