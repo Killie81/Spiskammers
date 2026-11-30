@@ -47,7 +47,9 @@ export default function Mer({ husstand, setHusstand, vis }) {
     try {
       // Finnsnes sentrum; 15 km rekker over begge postnumrene.
       const r = await spørClaude({ modus: 'butikker', lat: 69.2297, lng: 17.9806, km: 15 });
-      const alle = r.butikker || [];
+      // Kassalapp kan ha samme butikk flere ganger; behold én per navn og adresse.
+      const sett = new Set();
+      const alle = (r.butikker || []).filter((b) => { const n = `${b.navn}|${b.adresse}`.toLowerCase(); if (sett.has(n)) return false; sett.add(n); return true; });
       const lokale = alle.filter((b) => b.postnr === '9300' || b.postnr === '9303');
       setFunnetButikker(lokale.length ? lokale : alle);
       if (!lokale.length) vis('Fant ingen butikker merket 9300/9303 – viser alle innen 15 km');

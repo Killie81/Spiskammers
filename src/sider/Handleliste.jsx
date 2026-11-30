@@ -4,7 +4,7 @@ import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteH
 import Ikon from '../deler/Ikon.jsx';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
-import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf } from '../priser.js';
+import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf, prisHos } from '../priser.js';
 
 // Lite kameraikon på raden: bildet tas i handlevogna og leses av Claude.
 function KurvFoto({ onFil, laster, etikett, stor }) {
@@ -187,7 +187,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
             ? <small className="kurvinfo"><Ikon navn="kamera" størrelse={13} /> {kurvTekst(kurvFor(v.id))}</small>
             : !stor && v.begrunnelse && <small>{v.begrunnelse}</small>}
           {valgtKjede && !v.avkrysset && (() => {
-            const her = v.priser?.[valgtKjede]?.pris;
+            const her = prisHos(v, valgtKjede);
             const annet = billigereAnnetSted(v, valgtKjede, kjeder, husstand, handledato);
             return (
               <>
