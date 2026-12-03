@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase, hentLager, rpc, spørClaude, lastOppBilde } from '../supabase.js';
 import { krympBilde, tilBase64 } from '../bilde.js';
 import { grupper, gjettAvdeling } from '../format.js';
-import { tolkLinje, ingrediensTekst, tilLinjer, sjekkMotLager, fraClaude } from '../oppskrift.js';
+import { tolkLinje, ingrediensTekst, tilLinjer, fraClaude, matchMotLager, lagretMatch, statusMedTreff, avvis } from '../oppskrift.js';
 import Fotoknapp from '../deler/Fotoknapp.jsx';
 import Ikon from '../deler/Ikon.jsx';
 
@@ -42,7 +42,7 @@ export default function Kokebok({ husstand, vis, gåTil }) {
         lager: grupper(lager).map((p) => ({ navn: p.navn, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet, antall: p.antall })),
         favoritter: favoritter.map((o) => o.navn),
       });
-      setForslag((r.forslag || []).map((f) => ({ ...fraClaude(f), hvorfor: f.hvorfor, bruker: f.bruker || [] })));
+      setForslag((r.forslag || []).map((f) => ({ ...fraClaude(f), hvorfor: f.hvorfor, bruker: f.bruker || [], mangler: (f.mangler || []).map(String) })));
     } catch (e) { vis(`Fikk ikke forslag: ${e.message}`); }
     setHenter(false);
   }
@@ -122,14 +122,13 @@ export default function Kokebok({ husstand, vis, gåTil }) {
       {forslag && (
         <div className="forslagliste">
           {forslag.map((f, n) => {
-            const sjekk = sjekkMotLager(f.ingredienser, lager);
-            const mangler = sjekk.filter((i) => i.status === 'mangler');
-            const har = sjekk.filter((i) => i.status !== 'mangler').length;
+            // Claude har selv sett i lageret da forslaget ble laget.
+            const mangler = f.mangler.map((navn) => ({ navn }));
             return (
               <article key={n} className="kort forslag">
                 <h3>{f.navn}</h3>
                 <p className="hvorfor">{f.hvorfor}</p>
-                <p className="dempet">{[f.tid_min && `${f.tid_min} min`, `har ${har} av ${sjekk.length} ingredienser`].filter(Boolean).join(' · ')}</p>
+                <p className="dempet">{[f.tid_min && `${f.tid_min} min`, f.bruker.length ? `bruker ${f.bruker.join(', ')}` : null].filter(Boolean).join(' · ')}</p>
                 {mangler.length > 0 && <p className="mangler">Mangler: {mangler.map((i) => i.navn).join(', ')}</p>}
                 <div className="valg">
                   <button type="button" className="primær" onClick={() => setVisning({ type: 'les', o: f })}>Se oppskrift</button>
@@ -159,8 +158,11 @@ export default function Kokebok({ husstand, vis, gåTil }) {
       )}
       <ul className="oppskriftliste">
         {vist.map((o) => {
-          const sjekk = sjekkMotLager(o.ingredienser, lager);
-          const har = sjekk.filter((i) => i.status !== 'mangler').length;
+          // Viser hvor mye dere har bare når lageret er sjekket for denne oppskriften.
+          const grupperte = grupper(lager);
+          const lagret = lagretMatch(o.ingredienser, grupperte);
+          const sjekk = lagret ? statusMedTreff(o.ingredienser, lagret.map((id) => id && grupperte.find((l) => l.id === id))) : null;
+          const har = sjekk ? sjekk.filter((i) => i.status !== 'mangler').length : 0;
           return (
             <li key={o.id}>
               <button type="button" onClick={() => setVisning({ type: 'les', o })}>
@@ -168,7 +170,7 @@ export default function Kokebok({ husstand, vis, gåTil }) {
                   <b>{o.favoritt && <Ikon navn="stjerne" størrelse={15} />} {o.navn}</b>
                   <small className="dempet">{[o.tid_min && `${o.tid_min} min`, `${o.porsjoner} porsjoner`, o.antall_laget ? `laget ${o.antall_laget} ganger` : null].filter(Boolean).join(' · ')}</small>
                 </span>
-                <span className={`dekning${har === sjekk.length ? ' full' : ''}`}>{har}/{sjekk.length}</span>
+                {sjekk && <span className={`dekning${har === sjekk.length ? ' full' : ''}`}>{har}/{sjekk.length}</span>}
               </button>
             </li>
           );
@@ -268,13 +270,35 @@ function Redigering({ o, onAvbryt, onLagre }) {
 function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, onRediger, onSlett, onHandleliste, gåTil }) {
   const [porsjoner, setPorsjoner] = useState(o.porsjoner || 4);
   const faktor = porsjoner / (o.porsjoner || 4);
-  const sjekk = useMemo(() => sjekkMotLager(o.ingredienser, lager), [o, lager]);
-  // Det som mangler, er krysset av for handlelisten. Har dere det likevel, fjern krysset.
-  const [valgt, setValgt] = useState(() => new Set(sjekk.map((i, n) => (i.status === 'mangler' ? n : null)).filter((n) => n !== null)));
+  // Claude sjekker hvilke ingredienser som faktisk finnes i lageret.
+  const grupperte = useMemo(() => grupper(lager), [lager]);
+  const [treff, setTreff] = useState(null);
+  const [valgt, setValgt] = useState(new Set());
+  useEffect(() => {
+    let aktiv = true;
+    setTreff(null);
+    matchMotLager(o.ingredienser, grupperte, spørClaude)
+      .then((t) => {
+        if (!aktiv) return;
+        setTreff(t);
+        // Det som mangler, er krysset av for handlelisten. Har dere det likevel, fjern krysset.
+        setValgt(new Set((o.ingredienser || []).map((i, n) => (!t[n] && !i.basis ? n : null)).filter((n) => n !== null)));
+      })
+      .catch(() => aktiv && setTreff((o.ingredienser || []).map(() => null)));
+    return () => { aktiv = false; };
+  }, [o, grupperte]);
+  const sjekk = statusMedTreff(o.ingredienser, treff);
   const [slettBekreft, setSlettBekreft] = useState(false);
   const [lagtTil, setLagtTil] = useState(false);
   const bytt = (n) => setValgt((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
-  const har = sjekk.filter((i) => i.status !== 'mangler').length;
+  const har = sjekk.filter((i) => i.status === 'har' || i.status === 'basis').length;
+  // «Kjøp» på en vare Claude mente dere hadde: ikke den riktige varen. Huskes til neste gang.
+  const kjøp = (n) => {
+    const i = sjekk[n];
+    if (i.treff) avvis(i.navn, i.treff.navn);
+    setTreff((t) => t && t.map((x, k) => (k === n ? null : x)));
+    setValgt((s) => new Set([...s, n]));
+  };
 
   return (
     <section className="kolonne oppskrift">
@@ -302,15 +326,17 @@ function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, o
           </div>
         </div>
 
-        <h3>Ingredienser <small className="dempet">· har {har} av {sjekk.length}</small></h3>
+        <h3>Ingredienser <small className="dempet">· {treff ? `har ${har} av ${sjekk.length}` : 'sjekker lageret …'}</small></h3>
         <ul className="ingredienser">
           {sjekk.map((i, n) => (
             <li key={n} className={i.status}>
-              {i.status === 'mangler' || valgt.has(n)
+              {i.status === 'sjekker'
+                ? <label><span className="ok"><span className="spinn liten" /></span><span>{ingrediensTekst(i, faktor)}</span><small /></label>
+                : i.status === 'mangler' || valgt.has(n)
                 ? <label><input type="checkbox" checked={valgt.has(n)} onChange={() => bytt(n)} /><span>{ingrediensTekst(i, faktor)}</span><small>mangler</small></label>
                 : <label><span className="ok"><Ikon navn="sjekk" størrelse={16} /></span><span>{ingrediensTekst(i, faktor)}</span>
                     <small>{i.status === 'basis' ? 'har dere sikkert' : `${i.treff.navn}`}</small>
-                    <button type="button" className="lenke" onClick={() => bytt(n)}>Kjøp</button></label>}
+                    <button type="button" className="lenke" onClick={() => (i.status === 'har' ? kjøp(n) : bytt(n))}>Kjøp</button></label>}
             </li>
           ))}
         </ul>

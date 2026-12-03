@@ -44,7 +44,7 @@ const OPPSKRIFTER = [
     ingredienser: [{ navn: 'svinekjøtt', mengde: 600, enhet: 'g' }, { navn: 'poteter', mengde: 1, enhet: 'kg' }, { navn: 'gulrot', mengde: 3, enhet: 'stk' }, { navn: 'løk', mengde: 1, enhet: 'stk' }],
     fremgangsmate: ['Skjær alt i terninger og kok i 1 time.'] },
 ];
-const DATA = { oppskrift: OPPSKRIFTER, kurv_vare: KURV, produkt: [], beholder: [{ id: 'b1', navn: 'Krydderglass', vekt_g: 85 }, { id: 'b2', navn: 'Glassboks 1 l', vekt_g: 410 }], lager: LAGER, handleliste_vare: HL, unormal_uke: [{ uke: '2026-11-16' }], husstand: [{ id: 'h', navn: 'Hjemme', glass_ml: 300, handledag: 4, handletime: 14, personer: ['Kari', 'Ola', 'Nora', 'Per'], trumf_prosent: 1, coop_prosent: 5, butikker: [{ id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi' }, { id: 2, navn: 'Rema 1000 Finnsnes', kjede: 'rema_1000' }, { id: 3, navn: 'Extra Finnsnes', kjede: 'coop_extra' }], prisvalg: null }],
+const DATA = { handleliste_mal: [{ id: 'm1', navn: 'Jul', varer: [{ navn: 'Ribbe', antall: 1, avdeling: 'kjott' }, { navn: 'Seterrømme', antall: 2, avdeling: 'meieri' }] }], oppskrift: OPPSKRIFTER, kurv_vare: KURV, produkt: [], beholder: [{ id: 'b1', navn: 'Krydderglass', vekt_g: 85 }, { id: 'b2', navn: 'Glassboks 1 l', vekt_g: 410 }], lager: LAGER, handleliste_vare: HL, unormal_uke: [{ uke: '2026-11-16' }], husstand: [{ id: 'h', navn: 'Hjemme', glass_ml: 300, handledag: 4, handletime: 14, personer: ['Kari', 'Ola', 'Nora', 'Per'], trumf_prosent: 1, coop_prosent: 5, butikker: [{ id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi' }, { id: 2, navn: 'Rema 1000 Finnsnes', kjede: 'rema_1000' }, { id: 3, navn: 'Extra Finnsnes', kjede: 'coop_extra' }], prisvalg: null }],
   utgift: [{ type: 'pose', belop: 4.5, antall: 1 }, { type: 'pose', belop: 9, antall: 2 }, { type: 'pant', belop: 6 }], hendelse: [{ id: 'a' }, { id: 'b' }] };
 const kjede = (tabell) => { const svar = { data: DATA[tabell] || [], error: null };
   const k = new Proxy({}, { get: (_, p) => p === 'then' ? (r) => r(svar) : p === 'single' ? () => Promise.resolve({ data: (DATA[tabell] || [])[0], error: null }) : () => k });
@@ -59,6 +59,13 @@ export async function hentLager() { return LAGER; }
 export async function spørClaude(b) {
   if (b.modus === 'uttak' && globalThis.MOCK_BANAN) return { pakning_id: 'b0', vare: 'Banan', antall_stk: 2, andel_igjen: null, grunnlag_mengde: 'To bananer' };
   if (b.modus === 'uttak') return { pakning_id: '1', vare: 'Lettmelk', andel_igjen: 0.4, vekt_g: 452, grunnlag_mengde: 'Anslått fra bildet' };
+  if (b.modus === 'liste') return { varer: [
+    { navn: 'Vårløk', antall: 1, avdeling: 'frukt_gront' }, { navn: 'Bananer', antall: 8, avdeling: 'frukt_gront' },
+    { navn: 'Søtpotet', antall: 1, notat: '700 g', avdeling: 'frukt_gront' }, { navn: 'Seterrømme', antall: 2, avdeling: 'meieri' },
+    { navn: 'Kremfløte', antall: 2, notat: 'god dato', avdeling: 'meieri' }, { navn: 'Kransekakemasse', antall: 1, notat: 'Odense grønn, 1 kg', avdeling: 'torrvarer' },
+    { navn: 'Tørkede tranebær', antall: 1, notat: 'henger ofte ved grønnsakene', avdeling: 'torrvarer' }, { navn: 'Stekespade', antall: 1, avdeling: 'ikke_mat' },
+    { navn: 'Lyspærer', antall: 1, avdeling: 'ikke_mat' } ] };
+  if (b.modus === 'match') return { treff: b.ingredienser.map((x) => ({ i: x.i, id: (b.lagervarer.find((l) => l.navn.toLowerCase() === x.navn.toLowerCase()) || {}).id || null })) };
   if (b.modus === 'butikker') return { butikker: [
     { id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi', adresse: 'Storgata 1, 9300 Finnsnes', postnr: '9300' },
     { id: 2, navn: 'Rema 1000 Finnsnes', kjede: 'rema_1000', adresse: 'Strandveien 2, 9300 Finnsnes', postnr: '9300' },

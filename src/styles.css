@@ -475,3 +475,20 @@ textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 12px 14p
 .lenke.venstre { justify-self: start; padding: 0; }
 .ark .valg button { display: inline-flex; align-items: center; gap: 6px; }
 .liste li.med-rediger .rediger-knapp { width: 46px; padding: 0; display: flex; justify-content: center; align-items: center; gap: 0; }
+.spinn.liten { width: 14px; height: 14px; border-width: 2px; }
+.hode-knapper { display: flex; flex-wrap: wrap; gap: 8px; }
+.liste-import { display: grid; gap: 12px; max-height: calc(100dvh - 140px); overflow: auto; }
+.liste-import h2 { margin: 0; }
+.maler { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.maler li { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.maler li > button:first-child { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--flate); color: inherit; font: inherit; cursor: pointer; }
+.importliste { list-style: none; margin: 0; padding: 0; display: grid; }
+.importliste li:not(.seksjon-type) { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.importliste li.av { opacity: .45; }
+.importliste label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+.importliste label input { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--fjord); }
+.importliste label span { display: grid; min-width: 0; }
+.importliste small { font-size: 13px; }
+.importliste .seksjon-type { padding-top: 12px; }
+.teller.liten { display: inline-flex; align-items: center; gap: 6px; }
+.teller.liten button { width: 34px; height: 34px; min-height: 0; padding: 0; }
