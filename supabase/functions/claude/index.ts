@@ -75,6 +75,7 @@ Regler:
 - Stykkvarer: frukt og grønt som brukes ett og ett stykk (bananer, appelsiner, klementiner, epler, pærer, kiwi, avokado, sitroner o.l.) får stykkvis true, antall = antall stykker, pakning_mengde 1 og pakning_enhet "stk".
   Er de kjøpt i løsvekt eller nett, anslå antall stykker fra vekten (banan ca. 180 g, eple og pære ca. 180 g, appelsin ca. 200 g, klementin ca. 70 g, kiwi ca. 90 g, avokado ca. 200 g, sitron ca. 120 g).
 - Annen løsvekt (grønnsaker, ost i disk) får antall 1 og vekten som pakning_mengde i g.
+- Står vekt eller kilopris på linjen (løsvekt, f.eks. «0,842 kg x 29,90 kr/kg»), ta med vekt_kg og kilopris. Ellers null.
 - Anslå typisk holdbarhet i dager fra kjøp for hver matvare.
 - Er du usikker på en forkortelse, gjett beste vare og sett sikker til false.
 ${kurv.length ? `- Disse varene ble fotografert i handlevogna før betaling. Finn kvitteringslinjen hver av dem tilsvarer
@@ -84,7 +85,7 @@ Svar KUN med ett JSON-objekt:
 {"butikk": streng eller null, "dato": "ÅÅÅÅ-MM-DD" eller null, "total": tall eller null,
  "linjer": [{"tekst": teksten på kvitteringen, "vare": kort norsk varenavn, "kategori": en av ${KATEGORIER}, "antall": heltall,
  "pakning_mengde": tall eller null, "pakning_enhet": "ml", "g" eller "stk", "pris": linjens totalpris etter rabatt,
- "type": "mat", "pant", "pose" eller "ikke_mat", "lagringssted": en av ${STEDER}, "holdbarhet_dager": heltall eller null, "stykkvis": true eller false, "sikker": true eller false${kurv.length ? `, "kurv_id": id fra handlevogna eller null` : ""}}]}`;
+ "type": "mat", "pant", "pose" eller "ikke_mat", "lagringssted": en av ${STEDER}, "holdbarhet_dager": heltall eller null, "vekt_kg": tall eller null, "kilopris": tall eller null, "stykkvis": true eller false, "sikker": true eller false${kurv.length ? `, "kurv_id": id fra handlevogna eller null` : ""}}]}`;
 }
 
 const OPPSKRIFT_JSON = `{"navn": rettens navn, "beskrivelse": én kort setning, "porsjoner": heltall, "tid_min": heltall eller null,
@@ -200,11 +201,15 @@ async function kassal(sti: string, nøkkel: string): Promise<any> {
 async function priserForEan(ean: string, nøkkel: string) {
   const r = await kassal(`/products/ean/${encodeURIComponent(ean)}`, nøkkel);
   const produkter = r?.data?.products ?? [];
-  const priser: Record<string, { pris: number; navn: string }> = {};
+  const priser: Record<string, { pris: number; navn: string; enhetspris?: number; enhet?: string }> = {};
   for (const p of produkter) {
     const pris = typeof p.current_price === "number" ? p.current_price : p.current_price?.price;
     const k = kjede(p.store?.code ?? p.store?.name);
-    if (k && typeof pris === "number" && pris > 0 && (!priser[k] || pris < priser[k].pris)) priser[k] = { pris, navn: p.name };
+    if (k && typeof pris === "number" && pris > 0 && (!priser[k] || pris < priser[k].pris)) {
+      // Kassalapp oppgir også pris per kg/l der den kjenner vekten.
+      const ep = typeof p.current_unit_price === "number" ? p.current_unit_price : p.current_unit_price?.price;
+      priser[k] = { pris, navn: p.name, ...(typeof ep === "number" && ep > 0 ? { enhetspris: ep, enhet: String(p.weight_unit ?? "kg").toLowerCase() } : {}) };
+    }
   }
   return priser;
 }

@@ -38,10 +38,35 @@ export function prisHos(v, k) {
   return typeof p === 'number' ? p : null;
 }
 
+// ---------- Prisminne: det dere betalte sist ----------
+// Varer der kilopris gir mer mening enn pris per stk.
+export const KILOVARER = new Set(['kjott', 'fisk', 'frukt_gront']);
+const normEnhet = (e) => (/^(g|kg|gram)$/i.test(e || '') ? 'kg' : /^(ml|cl|dl|l|liter)$/i.test(e || '') ? 'l' : e || 'kg');
+
+// Prisminnet som oppslag på produkt og navn.
+export function lagMinne(rader) {
+  const m = { produkt: new Map(), navn: new Map() };
+  for (const r of rader || []) {
+    m.produkt.set(r.produkt_id, r);
+    const n = r.navn.toLowerCase();
+    if (!m.navn.has(n) || r.dato > m.navn.get(n).dato) m.navn.set(n, r);
+  }
+  return m;
+}
+export const fraMinne = (v, minne) => (minne && ((v.produkt_id && minne.produkt.get(v.produkt_id)) || minne.navn.get(String(v.navn).toLowerCase()))) || null;
+
+// Kilopris for en vare: fra Kassalapp hos valgt kjede, ellers fra det dere betalte sist.
+export function kiloprisFor(v, kjede, minne) {
+  const p = kjede ? (v.priser?.[kjede] || (kjede.startsWith('coop_') ? v.priser?.coop : null)) : null;
+  if (p?.enhetspris && normEnhet(p.enhet) === 'kg') return { pris: p.enhetspris, kilde: 'kassalapp' };
+  const r = fraMinne(v, minne);
+  return r?.kilopris ? { pris: Number(r.kilopris), kilde: 'minne', butikk: r.butikk } : null;
+}
+
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
 // Sum per kjede for listen. Mangler en pris hos en kjede, brukes medianen fra de andre kjedene, så summene kan sammenlignes.
-export function sammenlign(varer, kjeder, husstand, dato) {
+export function sammenlign(varer, kjeder, husstand, dato, minne) {
   const medPris = varer.filter((v) => v.priser && Object.keys(v.priser).length);
   const rader = kjeder.map((k) => {
     let sum = 0; let funnet = 0; let anslått = 0;
@@ -57,6 +82,12 @@ export function sammenlign(varer, kjeder, husstand, dato) {
     return { kjede: k, sum, bonus, netto: sum * (1 - bonus / 100), funnet, anslått, dekning: medPris.length ? funnet / medPris.length : 0 };
   });
   // Kjeder med priser på minst 60 % av varene rangeres først; ellers blir summen for usikker.
+  // Varer Kassalapp ikke har: bruk det dere betalte sist, likt for alle butikkene.
+  const anslag = varer.filter((v) => !medPris.includes(v)).reduce((sum, v) => {
+    const r = fraMinne(v, minne);
+    return r?.siste_pris ? sum + Number(r.siste_pris) * (v.antall || 1) : sum;
+  }, 0);
+  if (anslag) for (const r of rader) { r.sum += anslag; r.netto += anslag * (1 - r.bonus / 100); r.fraMinne = anslag; }
   return rader.sort((a, b) => (b.dekning >= 0.6) - (a.dekning >= 0.6) || a.netto - b.netto);
 }
 

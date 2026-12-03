@@ -75,11 +75,14 @@ export default function Kvittering({ husstand, vis, gåTil }) {
       if (error) throw new Error(error.message);
       let n = 0;
       for (const l of linjer.filter((x) => x.med && (x.type === 'mat' || x.type === 'ikke_mat'))) {
+        // Kilopris fra kvitteringen (løsvekt), eller regnet ut fra pris og vekt.
+        const kilopris = Number(l.kilopris) > 0 ? Number(l.kilopris)
+          : Number(l.vekt_kg) > 0 && typeof l.pris === 'number' ? l.pris / Number(l.vekt_kg) : null;
         // Fotografert i handlevogna: bildet gir vare, størrelse og dato, kvitteringen gir antall og pris.
         if (l.kurv) {
           n += await leggKurvILager(l.kurv, {
             antall: l.antall, pris: typeof l.pris === 'number' ? l.pris : null, sted: l.lagringssted, kvittering: kv.id,
-            holdbarhet: l.holdbarhet_dager ? leggTilDager(dato, l.holdbarhet_dager) : null,
+            holdbarhet: l.holdbarhet_dager ? leggTilDager(dato, l.holdbarhet_dager) : null, kilopris,
           });
           continue;
         }
@@ -93,6 +96,7 @@ export default function Kvittering({ husstand, vis, gåTil }) {
           p_pris: typeof l.pris === 'number' ? l.pris : null, p_kvittering: kv.id, p_metode: 'kvittering', p_bilde: null,
         });
         if (stykk && ider?.length) await rpc('sett_stykkvis', { p_pakning: ider[0], p_verdi: true });
+        if (kilopris && ider?.length) await rpc('sett_kilopris', { p_ider: ider, p_kilopris: kilopris });
         n += l.antall;
       }
       const utgifter = ekstra.map((l) => ({ husstand_id: husstand.id, kvittering_id: kv.id, type: l.type, tekst: l.tekst, antall: l.antall, belop: l.pris || 0, dato }));
