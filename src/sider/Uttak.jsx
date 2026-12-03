@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { hentLager, spørClaude, lastOppBilde } from '../supabase.js';
 import { krympBilde, lesStrekkode, tilBase64 } from '../bilde.js';
-import { stedNavn, prosent, dagerIgjen, grupper } from '../format.js';
+import { stedNavn, prosent, fristDager, grupper } from '../format.js';
 import Fotoknapp from '../deler/Fotoknapp.jsx';
 import UttakBekreft from '../deler/UttakBekreft.jsx';
 import { Holdbar, Restbar } from '../deler/Rest.jsx';
@@ -53,7 +53,7 @@ export default function Uttak({ husstand, vis, gåTil }) {
 
   // «Nylig og sannsynlig»: åpnede pakninger og det som går ut først.
   const forslag = grupper(lager)
-    .sort((a, b) => (a.apnet ? 0 : 1) - (b.apnet ? 0 : 1) || (dagerIgjen(a.holdbarhet) ?? 999) - (dagerIgjen(b.holdbarhet) ?? 999))
+    .sort((a, b) => (a.apnet ? 0 : 1) - (b.apnet ? 0 : 1) || (fristDager(a) ?? 999) - (fristDager(b) ?? 999))
     .slice(0, 8);
   const treffSøk = søk.trim().length > 1
     ? grupper(lager).filter((p) => `${p.navn} ${p.merke || ''}`.toLowerCase().includes(søk.trim().toLowerCase())).slice(0, 12)
@@ -90,7 +90,7 @@ export default function Uttak({ husstand, vis, gåTil }) {
     );
   }
 
-  const snart = lager.filter((p) => { const d = dagerIgjen(p.holdbarhet); return d != null && d <= 2; }).length;
+  const snart = lager.filter((p) => { const d = fristDager(p); return d != null && d <= 2; }).length;
   const åpnet = lager.filter((p) => p.apnet).length;
   const time = new Date().getHours();
   const hilsen = time < 10 ? 'God morgen' : time < 17 ? 'God dag' : 'God kveld';
@@ -129,7 +129,7 @@ export default function Uttak({ husstand, vis, gåTil }) {
       <div className="fliser">
         {(treffSøk.length ? treffSøk : forslag).map((p) => (
           <button key={p.id} type="button" className="flis" onClick={() => velg(p)}>
-            <span className="flis-topp"><StedMerke sted={p.sted} /><Holdbar dato={p.holdbarhet} type={p.dato_type} /></span>
+            <span className="flis-topp"><StedMerke sted={p.sted} /><Holdbar dato={p.holdbarhet} type={p.dato_type} vare={p} liste /></span>
             <b>{p.navn}{p.antall > 1 && !p.stykkvis && <span className="antall"> · {p.antall} stk</span>}</b>
             <span className="flis-bunn">{p.stykkvis ? <span className="dempet">{p.antall} stk igjen</span> : <><Restbar andel={Number(p.andel)} /><span className="dempet">{prosent(p.andel)}</span></>}</span>
           </button>

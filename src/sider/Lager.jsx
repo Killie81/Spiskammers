@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { supabase, hentLager, rpc } from '../supabase.js';
-import { stedNavn, prosent, dagerIgjen, grupper, sorterLager, TYPER, typeNavn } from '../format.js';
+import { stedNavn, prosent, fristDager, grupper, sorterLager, TYPER, typeNavn } from '../format.js';
 import { Restbar, Holdbar } from '../deler/Rest.jsx';
 import UttakBekreft from '../deler/UttakBekreft.jsx';
+import ProsentVelger from '../deler/ProsentVelger.jsx';
 import Ikon, { StedMerke } from '../deler/Ikon.jsx';
 import StedVelger, { tellPerSted } from '../deler/StedVelger.jsx';
 
@@ -18,7 +19,7 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
 
   if (!lager) return <p className="midt"><span className="spinn" /></p>;
 
-  const snart = lager.filter((p) => { const d = dagerIgjen(p.holdbarhet); return d != null && d <= 2; });
+  const snart = lager.filter((p) => { const d = fristDager(p); return d != null && d <= 2; });
   const vist = sorterLager(grupper(lager))
     .filter((p) => sted === 'alle' || p.sted === sted)
     .filter((p) => !søk.trim() || `${p.navn} ${p.merke || ''}`.toLowerCase().includes(søk.trim().toLowerCase()));
@@ -64,12 +65,14 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
 
       {åpen && (
         <div className="ark" role="dialog" aria-label={åpen.navn}>
-          {handling === 'uttak' ? (
+          {handling === 'rediger' ? (
+            <Redigering vare={åpen} vis={vis} onFerdig={lukk} onAvbryt={() => setHandling(null)} />
+          ) : handling === 'uttak' ? (
             <UttakBekreft pakning={åpen} lager={lager} foto={null} husstand={husstand} metode="manuelt" vis={vis} onFerdig={lukk} onAvbryt={() => setHandling(null)} />
           ) : (
             <div className="kort">
               <h2>{åpen.navn}{åpen.antall > 1 && <span className="antall"> · {åpen.antall} stk</span>}</h2>
-              <p className="dempet">{stedNavn(åpen.sted)} · {åpen.stykkvis ? `${åpen.antall} stk` : `${prosent(åpen.andel)}`} igjen · <Holdbar dato={åpen.holdbarhet} type={åpen.dato_type} />{åpen.apnet_av && <> · åpnet av {åpen.apnet_av}</>}</p>
+              <p className="dempet">{stedNavn(åpen.sted)} · {åpen.stykkvis ? `${åpen.antall} stk` : `${prosent(åpen.andel)}`} igjen · <Holdbar dato={åpen.holdbarhet} type={åpen.dato_type} vare={åpen} />{åpen.apnet_av && <> · åpnet av {åpen.apnet_av}</>}</p>
               {handling === 'fjern' ? (
                 <div className="fjern">
                   <p>Fjernes fra lageret uten å telle som forbruk eller svinn. Bruk dette for feilregistreringer og prøving.</p>
@@ -87,6 +90,7 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
                 </>
               ) : (
                 <div className="valg">
+                  <button type="button" onClick={() => setHandling('rediger')}><Ikon navn="blyant" størrelse={18} /> Rediger</button>
                   <button type="button" className="primær" onClick={() => setHandling('uttak')}>{åpen.antall > 1 && !åpen.stykkvis ? 'Ta ut én' : 'Ta ut'}</button>
                   <button type="button" onClick={() => setHandling('flytt')}>{åpen.antall > 1 ? `Flytt alle ${åpen.antall}` : 'Flytt'}</button>
                   <button type="button" onClick={() => setHandling('fjern')}>Fjern</button>
@@ -113,12 +117,13 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
           return [
             nyttSted && <li key={`s-${p.sted}`} className="seksjon-sted"><StedMerke sted={p.sted} /> {stedNavn(p.sted)}</li>,
             nyType && <li key={`t-${p.sted}-${p.kategori}`} className="seksjon-type">{typeNavn(p.kategori || 'annet')}</li>,
-          <li key={p.id}>
+          <li key={p.id} className="med-rediger">
+            <button type="button" aria-label={`Rediger ${p.navn}`} className="rediger-knapp" onClick={() => { setÅpen(p); setHandling('rediger'); }}><Ikon navn="blyant" størrelse={18} /></button>
             <button type="button" onClick={() => { setÅpen(p); setHandling(null); }}>
               <StedMerke sted={p.sted} />
               <span className="navn"><b>{p.navn}{p.antall > 1 && !p.stykkvis && <span className="antall"> · {p.antall} stk</span>}</b><small className="dempet">{[p.merke, p.apnet_av && `åpnet av ${p.apnet_av}`].filter(Boolean).join(' · ')}</small></span>
               <span className="rest">{p.stykkvis ? <small className="dempet">{p.antall} stk</small> : <><Restbar andel={Number(p.andel)} /><small className="dempet">{prosent(p.andel)}</small></>}</span>
-              <Holdbar dato={p.holdbarhet} type={p.dato_type} />
+              <Holdbar dato={p.holdbarhet} type={p.dato_type} vare={p} liste />
             </button>
           </li>,
           ];
@@ -126,5 +131,54 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
         {!vist.length && <li className="dempet tom">Ingenting her.</li>}
       </ul>
     </section>
+  );
+}
+
+// Rediger antall, mengde igjen og dato. Endringene teller ikke i statistikken.
+function Redigering({ vare, vis, onFerdig, onAvbryt }) {
+  const startAndel = Math.round(Number(vare.andel) * 100);
+  const [antall, setAntall] = useState(vare.antall || 1);
+  const [andel, setAndel] = useState(startAndel);
+  const [dato, setDato] = useState(vare.holdbarhet || '');
+  const [lagrer, setLagrer] = useState(false);
+  const ider = (vare.pakninger || [vare]).map((p) => p.id);
+
+  async function lagre() {
+    setLagrer(true);
+    try {
+      await rpc('rediger_pakninger', {
+        p_ider: ider,
+        p_antall: antall !== (vare.antall || 1) ? antall : null,
+        p_andel: !vare.stykkvis && andel !== startAndel ? Math.max(andel, 5) / 100 : null,
+        p_sett_dato: dato !== (vare.holdbarhet || ''),
+        p_holdbarhet: dato || null,
+      });
+      vis(`${vare.navn} er oppdatert`);
+      onFerdig();
+    } catch (e) { vis(`Kunne ikke lagre: ${e.message}`); setLagrer(false); }
+  }
+
+  return (
+    <div className="kort skjema rediger">
+      <h2>Rediger {vare.navn}</h2>
+      <span className="etikett">{vare.stykkvis ? 'Antall stk' : 'Antall pakninger'}</span>
+      <div className="teller">
+        <button type="button" aria-label="Færre" disabled={antall <= 1} onClick={() => setAntall(antall - 1)}>−</button>
+        <b>{antall}</b>
+        <button type="button" aria-label="Flere" onClick={() => setAntall(Math.min(99, antall + 1))}>+</button>
+      </div>
+      {!vare.stykkvis && (
+        <ProsentVelger verdi={andel / 100} onEndre={(x) => setAndel(Math.round(x * 100))} valg={[100, 75, 50, 25]}
+          etikett={(vare.antall || 1) > 1 ? 'Mengde igjen (gjelder alle)' : 'Mengde igjen'} />
+      )}
+      <label>Holdbar til
+        <input type="date" value={dato} onChange={(e) => setDato(e.target.value)} />
+      </label>
+      {dato && <button type="button" className="lenke venstre" onClick={() => setDato('')}>Fjern datoen</button>}
+      <div className="valg">
+        <button type="button" className="primær" disabled={lagrer} onClick={lagre}>Lagre</button>
+        <button type="button" className="lenke" onClick={onAvbryt}>Avbryt</button>
+      </div>
+    </div>
   );
 }
