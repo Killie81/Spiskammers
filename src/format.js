@@ -153,3 +153,9 @@ export function sorterLager(rader) {
     || typeRekke(a.kategori) - typeRekke(b.kategori)
     || a.navn.localeCompare(b.navn, 'nb'));
 }
+
+// Bare ferskvarer varsles når de går ut på dato. Hermetikk, tørrvarer og det som ligger i fryseren
+// har datoen lagret, men vises ikke som «går ut snart».
+const FERSK = new Set(['meieri', 'kjott', 'fisk', 'frukt_gront', 'palegg', 'brod_bakst', 'hjemmelaget']);
+export const erFersk = (p) => FERSK.has(p?.kategori || '') && p?.sted !== 'fryser';
+export const fristDager = (p) => (erFersk(p) ? dagerIgjen(p.holdbarhet) : null);

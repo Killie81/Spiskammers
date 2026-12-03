@@ -87,3 +87,60 @@ export function fraClaude(r) {
     fremgangsmate: (r.fremgangsmate || []).map(String).filter(Boolean),
   };
 }
+
+// ---------- Sikker sjekk mot lageret (Claude) ----------
+// Navnelikhet er ikke nok («Usøtet kondensert melk» er ikke melk, «Saltlakris» er ikke salt).
+// Claude avgjør hvilke lagervarer som faktisk ER ingrediensen. Svaret huskes til lageret endrer seg.
+
+const nøkkelFor = (ingredienser, lager) => {
+  const tekst = (ingredienser || []).map((i) => i.navn.toLowerCase()).join('|') + '#' + lager.map((l) => `${l.id}:${l.andel}`).sort().join(',');
+  let h = 0; for (let i = 0; i < tekst.length; i++) h = (h * 31 + tekst.charCodeAt(i)) | 0;
+  return `spiskammers.match.${h}`;
+};
+const les = (k, std) => { try { return JSON.parse(localStorage.getItem(k)) ?? std; } catch { return std; } };
+const skriv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* fullt eller blokkert */ } };
+
+// Koblinger familien har sagt nei til («Stekt løk» er ikke «løk»).
+export const hentAvvist = () => les('spiskammers.avvist', []);
+export function avvis(ingrediens, vare) {
+  const a = hentAvvist().filter((x) => !(x.ingrediens === ingrediens && x.vare === vare));
+  skriv('spiskammers.avvist', [...a, { ingrediens, vare }].slice(-200));
+}
+
+// Lagerlinjene slik Claude får dem: én per vare og sted.
+export const lagerForMatch = (grupperteLager) => grupperteLager.map((p) => ({
+  id: p.id, navn: p.navn, merke: p.merke, kategori: p.kategori, sted: p.sted, andel: Number(p.andel),
+}));
+
+// Lagret svar for denne oppskriften og dette lageret, eller null.
+export function lagretMatch(ingredienser, lager) {
+  return les(nøkkelFor(ingredienser, lager), null);
+}
+
+// Spør Claude. Returnerer én lagerrad (eller null) per ingrediens. Basisvarer sjekkes ikke.
+export async function matchMotLager(ingredienser, lager, spørClaude) {
+  const lagret = lagretMatch(ingredienser, lager);
+  if (lagret) return lagret.map((id) => lager.find((l) => l.id === id) || null);
+  const avvist = hentAvvist();
+  const sjekkes = (ingredienser || []).map((i, n) => ({ i: n, navn: i.navn, basis: i.basis })).filter((x) => !x.basis);
+  const r = sjekkes.length && lager.length
+    ? await spørClaude({ modus: 'match', ingredienser: sjekkes.map(({ i, navn }) => ({ i, navn })), lagervarer: lagerForMatch(lager), avvist })
+    : { treff: [] };
+  const ider = (ingredienser || []).map((_, n) => {
+    const t = (r.treff || []).find((x) => Number(x.i) === n);
+    const vare = t?.id ? lager.find((l) => l.id === t.id) : null;
+    // Det familien har avvist, godtas aldri, uansett hva Claude svarer.
+    return vare && !avvist.some((a) => a.ingrediens === ingredienser[n].navn && a.vare === vare.navn) ? vare.id : null;
+  });
+  skriv(nøkkelFor(ingredienser, lager), ider);
+  return ider.map((id) => lager.find((l) => l.id === id) || null);
+}
+
+// Status per ingrediens ut fra Claudes svar. Uten svar ennå: «sjekker».
+export function statusMedTreff(ingredienser, treff) {
+  return (ingredienser || []).map((i, n) => {
+    if (!treff) return { ...i, treff: null, status: i.basis ? 'basis' : 'sjekker' };
+    const t = treff[n];
+    return { ...i, treff: t, status: t ? 'har' : i.basis ? 'basis' : 'mangler' };
+  });
+}

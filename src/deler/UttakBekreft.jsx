@@ -69,7 +69,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
         <div className="hode">
           <div>
             <h2>{pakning.navn}</h2>
-            <p className="dempet">{[pakning.merke, stedNavn(pakning.sted)].filter(Boolean).join(' · ')} · <Holdbar dato={pakning.holdbarhet} type={pakning.dato_type} /></p>
+            <p className="dempet">{[pakning.merke, stedNavn(pakning.sted)].filter(Boolean).join(' · ')} · <Holdbar dato={pakning.holdbarhet} type={pakning.dato_type} vare={pakning} /></p>
           </div>
           <div className="nå stk"><b>{stk}</b><span>stk igjen</span></div>
         </div>
@@ -111,7 +111,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
       <div className="hode">
         <div>
           <h2>{pakning.navn}</h2>
-          <p className="dempet">{[pakning.merke, stedNavn(pakning.sted)].filter(Boolean).join(' · ')} · <Holdbar dato={pakning.holdbarhet} type={pakning.dato_type} /></p>
+          <p className="dempet">{[pakning.merke, stedNavn(pakning.sted)].filter(Boolean).join(' · ')} · <Holdbar dato={pakning.holdbarhet} type={pakning.dato_type} vare={pakning} /></p>
         </div>
         <div className="nå"><Restbar andel={a} /><span>{prosent(a)} igjen nå</span></div>
       </div>

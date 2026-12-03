@@ -120,6 +120,47 @@ Svar KUN med ett JSON-objekt:
   pluss alle feltene i en oppskrift: ${OPPSKRIFT_JSON}}]}`;
 }
 
+const AVDELINGER = "frukt_gront, brod_bakst, meieri, kjott, fisk, palegg, torrvarer, hermetikk, frossen, sotsaker, drikke, annet, ikke_mat (husholdning, gaver og alt som ikke er mat)";
+
+function promptListe(tekst: string) {
+  return `Her er en handleliste som en norsk familie har skrevet eller kopiert fra en annen app:
+<<<
+${tekst}
+>>>
+Gjør den om til varer på en handleliste.
+Regler:
+- Overskrifter, skilletegn og merkelapper som «###Kjøpt###», «Julehandel» eller kulepunkter er ikke varer.
+- Ta med alle varer, også det som ikke er mat (husholdning, gaver, lyspærer o.l.).
+- Kort, tydelig varenavn med stor forbokstav, slik man leter etter det i butikken (f.eks. «Seterrømme», «Kransekakemasse»).
+- Et tall som betyr antall («Meierismør 3», «Granateple 2 stk», «2 lime») blir antall.
+- Et tall som betyr størrelse eller vekt («søtpotet 700 gram», «800 G torskeloins», «kransekakemasse 1.0» = 1 kg) blir notat, og antall er 1.
+- Detaljer som merke, størrelse, «god dato», «gjerne billigmerke» eller hvilken butikk, blir notat.
+- Samme vare flere ganger slås sammen, og antallene legges sammen («bananer 3 stk» + «Bananer 5 stk» = Bananer, 8).
+Svar KUN med ett JSON-objekt:
+{"varer": [{"navn": varenavn, "antall": heltall, "notat": kort tekst eller null, "avdeling": en av ${AVDELINGER}}]}`;
+}
+
+type Ingrediens = { i: number; navn: string };
+type LagerVare = { id: string; navn: string; merke?: string | null; kategori?: string | null; sted?: string; andel?: number };
+
+function promptMatch(ingredienser: Ingrediens[], lager: LagerVare[], avvist: { ingrediens: string; vare: string }[]) {
+  return `Du skal finne ut hvilke ingredienser i en oppskrift en familie allerede har hjemme.
+Ingredienser:
+${ingredienser.map((x) => `${x.i}: ${x.navn}`).join("\n")}
+Varer i lageret:
+${lager.map((l) => `- id=${l.id} | ${l.navn}${l.merke ? ` (${l.merke})` : ""} | ${l.kategori ?? ""} | ${Math.round((l.andel ?? 1) * 100)} %`).join("\n") || "(tomt)"}
+${avvist.length ? `Familien har sagt at disse IKKE passer:\n${avvist.map((a) => `- «${a.vare}» er ikke «${a.ingrediens}»`).join("\n")}` : ""}
+Regler:
+- En lagervare passer bare hvis den ER ingrediensen og kan brukes slik oppskriften mener, med vanlige varianter av samme vare:
+  melk passer med lettmelk, helmelk og ekstra lett; smør med meierismør; løk med gul løk; hvetemel med vanlig hvetemel; hermetiske tomater med hakkede tomater på boks.
+- At navnet inneholder samme ord er IKKE nok. Eksempler som ikke passer: kondensert melk til melk, saltlakris til salt, stekt løk til løk,
+  sjokoladepålegg til smør, sammalt hvetemel til hvetemel, hvite bønner i tomatsaus til hermetiske tomater, olivenolje til nøytral olje.
+- Er du i tvil, svar null.
+- Passer flere, velg den som er åpnet eller har minst igjen.
+Svar KUN med ett JSON-objekt:
+{"treff": [{"i": ingrediensens nummer, "id": id fra lageret eller null}]}`;
+}
+
 // Hent tekstinnholdet på en oppskriftsside. Bare vanlige nettadresser.
 async function hentSide(url: string): Promise<string> {
   const u = new URL(url);
@@ -224,7 +265,7 @@ Deno.serve(async (req) => {
   const { data: bruker, error: authFeil } = await sb.auth.getUser(token);
   if (authFeil || !bruker?.user) return json({ feil: "Ikke innlogget" }, 401);
 
-  let input: { modus: string; bilde?: string; tekst?: string; url?: string; lager?: LagerLinje[]; favoritter?: string[]; ønske?: string; antall?: number; mediaType?: string; ean?: string | null; kandidater?: Kandidat[]; beholdere?: Beholder[]; kurv?: KurvVare[] };
+  let input: { modus: string; ingredienser?: Ingrediens[]; lagervarer?: LagerVare[]; avvist?: { ingrediens: string; vare: string }[]; bilde?: string; tekst?: string; url?: string; lager?: LagerLinje[]; favoritter?: string[]; ønske?: string; antall?: number; mediaType?: string; ean?: string | null; kandidater?: Kandidat[]; beholdere?: Beholder[]; kurv?: KurvVare[] };
   try { input = await req.json(); } catch { return json({ feil: "Ugyldig forespørsel" }, 400); }
 
   // Kassalapp-modusene trenger ikke Claude.
@@ -257,7 +298,7 @@ Deno.serve(async (req) => {
     return json({ feil: "ANTHROPIC_API_KEY i Supabase har feil format. Lim inn bare nøkkelen (sk-ant-…), uten annen tekst." }, 500);
   }
 
-  const utenBilde = input?.modus === "middag" || (input?.modus === "oppskrift" && (input.tekst || input.url));
+  const utenBilde = input?.modus === "middag" || input?.modus === "match" || (input?.modus === "liste" && input.tekst) || (input?.modus === "oppskrift" && (input.tekst || input.url));
   if (!input?.bilde && !utenBilde) return json({ feil: "Bilde mangler" }, 400);
 
   let sidetekst: string | null = null;
@@ -266,7 +307,9 @@ Deno.serve(async (req) => {
     catch (e) { return json({ feil: `Fikk ikke hentet oppskriften fra lenken (${(e as Error).message}). Lim inn teksten i stedet.` }, 502); }
   }
 
-  const prompt = input.modus === "middag"
+  const prompt = input.modus === "liste" ? promptListe(String(input.tekst || "(handlelisten står på bildet)").slice(0, 20_000))
+    : input.modus === "match" ? promptMatch((input.ingredienser ?? []).slice(0, 60), (input.lagervarer ?? []).slice(0, 250), (input.avvist ?? []).slice(0, 100))
+    : input.modus === "middag"
     ? promptMiddag((input.lager ?? []).slice(0, 250), (input.favoritter ?? []).slice(0, 40), (input.ønske ?? "").slice(0, 300) || null, Math.min(Math.max(input.antall ?? 3, 1), 5))
     : input.modus === "oppskrift" ? promptOppskrift(sidetekst ?? (input.tekst ? input.tekst.slice(0, 30_000) : null))
     : input.modus === "kvittering" ? promptKvittering((input.kurv ?? []).slice(0, 150))
@@ -285,7 +328,7 @@ Deno.serve(async (req) => {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: input.modus === "middag" ? 6000 : input.modus === "kvittering" || input.modus === "oppskrift" ? 4000 : 1200,
+        max_tokens: input.modus === "middag" || input.modus === "liste" ? 6000 : input.modus === "kvittering" || input.modus === "oppskrift" ? 4000 : 1200,
         messages: [{ role: "user", content: [...(kilde ? [kilde] : []), { type: "text", text: prompt }] }],
       }),
     });

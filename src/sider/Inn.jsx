@@ -14,7 +14,10 @@ const TOM = { vare: '', merke: '', ean: '', kategori: 'annet', pakning_mengde: '
 export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
   const [modus, setModus] = useState(startModus);
   const [fase, setFase] = useState('start'); // start | leser | skjema
-  const [v, setV] = useState(TOM);
+  // Muskelminne: neste vare legges samme sted som forrige, til du bytter.
+  const [sted, setStedState] = useState(() => { try { return localStorage.getItem('spiskammers.sted') || 'kjoleskap'; } catch { return 'kjoleskap'; } });
+  const setSted = (s) => { setStedState(s); try { localStorage.setItem('spiskammers.sted', s); } catch { /* ikke lagret */ } };
+  const [v, setV] = useState(() => ({ ...TOM, lagringssted: sted }));
   const [bilde, setBilde] = useState(null);
   const [blob, setBlob] = useState(null);
   const [fotoAndel, setFotoAndel] = useState(null);
@@ -63,7 +66,7 @@ export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
   }
 
   const sett = (k, x) => setV((o) => ({ ...o, [k]: x }));
-  const nullstill = () => { setFase('start'); setV(TOM); setBilde(null); setBlob(null); setFotoAndel(null); setDatoLest(false); setVekt(''); setKjent(null); setFull(null); setEmballasje(''); setFotoEmb(null); setBeholder(''); setNyBeholder({ navn: '', vekt: '' }); };
+  const nullstill = () => { setFase('start'); setV({ ...TOM, lagringssted: sted }); setBilde(null); setBlob(null); setFotoAndel(null); setDatoLest(false); setVekt(''); setKjent(null); setFull(null); setEmballasje(''); setFotoEmb(null); setBeholder(''); setNyBeholder({ navn: '', vekt: '' }); };
 
   async function påBilde(fil) {
     setFase('leser'); setBilde(URL.createObjectURL(fil));
@@ -87,7 +90,7 @@ export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
       setV({
         ...TOM, vare: r.vare || '', merke: r.merke || '', ean: ean || r.ean || '', kategori: String(r.kategori || 'annet').split(/[\s(]/)[0],
         pakning_mengde: r.pakning_mengde ?? '', pakning_enhet: r.pakning_enhet || 'stk', andel: andel >= 0.95 ? 1 : andel,
-        holdbarhet: dato, dato_type: r.dato_type || 'best_for', lagringssted: r.lagringssted || 'kjoleskap',
+        holdbarhet: dato, dato_type: r.dato_type || 'best_for', lagringssted: sted,
         stykkvis: Boolean(r.stykkvis) || gjettStykkvis(r.vare), antall: Math.max(1, Math.min(99, parseInt(r.antall_stk, 10) || 1)),
       });
       setFase('skjema');
@@ -183,6 +186,10 @@ export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
 
       {modus === 'vare' && fase === 'start' && (
         <div className="kolonne">
+          <div className="sted-nå">
+            <span className="etikett">Legges i</span>
+            <StedVelger valgt={sted} onVelg={(id) => { setSted(id); sett('lagringssted', id); }} />
+          </div>
           <Fotoknapp tekst="Ta bilde av varen" undertekst="Strekkode, dato og mengde leses automatisk" onFil={påBilde} />
           <div className="to-knapper"><Fotoknapp tekst="Velg fra albumet" onFil={påBilde} kamera={false} klasse="sekundær" ikon="bilde" />
           <button type="button" className="sekundær" onClick={() => setFase('skjema')}><Ikon navn="inn" størrelse={20} /> Uten bilde</button></div>
@@ -262,7 +269,7 @@ export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
                 etikett={metodeIkkeFull === 'beholder' && veidTall ? 'Hvor fullt er beholderen?' : `Hvor mye er igjen?${fotoAndel != null ? ' (anslått fra bildet)' : ''}`} />
             )}
             <span className="etikett">Lagringssted</span>
-            <StedVelger valgt={v.lagringssted} onVelg={(id) => sett('lagringssted', id)} />
+            <StedVelger valgt={v.lagringssted} onVelg={(id) => { sett('lagringssted', id); setSted(id); }} />
             <div className="to">
               <label>{v.dato_type === 'siste_forbruksdag' ? 'Siste forbruksdag' : 'Best før'}
                 <input type="date" value={v.holdbarhet} onChange={(e) => { sett('holdbarhet', e.target.value); setDatoLest(false); }} /></label>

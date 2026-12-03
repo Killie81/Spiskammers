@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase, rpc, hentLager, spørClaude } from '../supabase.js';
 import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteHandledag, stedNavn } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
+import ListeImport from '../deler/ListeImport.jsx';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
 import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf, prisHos } from '../priser.js';
@@ -32,6 +33,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
   const [kurv, setKurv] = useState([]);
   const [laster, setLaster] = useState({}); // rad-id (eller 'ekstra') → bildet leses
   const [henterPriser, setHenterPriser] = useState(false);
+  const [importerer, setImporterer] = useState(false);
 
   const last = useCallback(async () => {
     const [{ data, error }, l, k] = await Promise.all([
@@ -228,9 +230,14 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           <p className="dato">Neste handel {neste} · {igjen} {igjen === 1 ? 'vare' : 'varer'}</p>
           <h1>Handleliste</h1>
         </div>
-        <button type="button" className="sekundær liten" onClick={oppdaterForslag} disabled={oppdaterer}>
-          <Ikon navn="oppdater" størrelse={18} /> {oppdaterer ? 'Beregner …' : 'Oppdater forslag'}
-        </button>
+        <div className="hode-knapper">
+          <button type="button" className="sekundær liten" onClick={oppdaterForslag} disabled={oppdaterer}>
+            <Ikon navn="oppdater" størrelse={18} /> {oppdaterer ? 'Beregner …' : 'Oppdater forslag'}
+          </button>
+          <button type="button" className="sekundær liten" onClick={() => setImporterer(true)}>
+            <Ikon navn="kvittering" størrelse={18} /> Lim inn liste
+          </button>
+        </div>
       </div>
 
       {!tur && varer?.length > 0 && (
@@ -242,6 +249,8 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           <button type="button" className="lenke pris-oppsett" onClick={() => gåTil('mer')}>Velg butikkene dere handler i under Mer for å sammenligne priser</button>
         )
       )}
+
+      {importerer && <ListeImport husstand={husstand} vis={vis} onLukk={() => setImporterer(false)} onFerdig={() => { setImporterer(false); last(); }} />}
 
       {kurv.length > 0 && !ferdig && (
         <div className="banner rolig">
