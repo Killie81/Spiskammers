@@ -8,6 +8,7 @@ import Handleliste from './sider/Handleliste.jsx';
 import Mer from './sider/Mer.jsx';
 import Kokebok from './sider/Kokebok.jsx';
 import Ikon from './deler/Ikon.jsx';
+import { vurderNyeVarer } from './vurdering.js';
 
 const FANER = [
   ['uttak', 'Ta ut', 'ut'],
@@ -21,7 +22,12 @@ const FANER = [
 export default function App() {
   const [økt, setØkt] = useState(undefined);
   const [husstand, setHusstand] = useState(null);
-  const [fane, setFane] = useState('uttak');
+  // Et trykk på et varsel åpner appen med ?fane=handle o.l.
+  const [fane, setFane] = useState(() => {
+    const f = new URLSearchParams(window.location.search).get('fane');
+    if (f) window.history.replaceState(null, '', window.location.pathname);
+    return FANER.some(([id]) => id === f) ? f : 'uttak';
+  });
   const [lagerSted, setLagerSted] = useState('alle');
   const [innModus, setInnModus] = useState('vare');
   // gåTil('lager', 'fryser') åpner Lager filtrert; gåTil('inn', 'kvittering') åpner kvitteringsfanen.
@@ -30,6 +36,12 @@ export default function App() {
     if (f === 'inn') setInnModus(valg || 'vare');
     setFane(f); window.scrollTo(0, 0);
   }, []);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined;
+    const påMelding = (e) => { if (FANER.some(([id]) => id === e.data?.fane)) gåTil(e.data.fane); };
+    navigator.serviceWorker.addEventListener('message', påMelding);
+    return () => navigator.serviceWorker.removeEventListener('message', påMelding);
+  }, [gåTil]);
   const [melding, setMelding] = useState(null);
   const timer = useRef(null);
 
@@ -46,6 +58,7 @@ export default function App() {
       const id = await rpc('opprett_husstand', { p_navn: 'Hjemme' });
       const { data } = await supabase.from('husstand').select('*').eq('id', id).single();
       setHusstand(data);
+      setTimeout(() => vurderNyeVarer().catch(() => {}), 4000);
     })().catch((e) => vis(`Kunne ikke hente husstand: ${e.message}`));
   }, [økt]);
 

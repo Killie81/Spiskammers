@@ -3,6 +3,7 @@ import { supabase, rpc, spørClaude } from '../supabase.js';
 import { kjedeNavn } from '../priser.js';
 import { kr, leggTilDager, ukeStart } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
+import { Varsler, MiddagAntall, Sunnhet } from '../deler/MerOnsdag.jsx';
 
 export default function Mer({ husstand, setHusstand, vis }) {
   const [glass, setGlass] = useState(husstand.glass_ml);
@@ -133,6 +134,9 @@ export default function Mer({ husstand, setHusstand, vis }) {
         <div className="tallkort"><Ikon navn="søppel" /><b>{tall ? tall.svinn : '…'}</b><span className="dempet">pakninger kastet siste 30 dager</span></div>
         <div className="tallkort"><Ikon navn="kamera" /><b>{tall ? `${kr(tall.impulsKr)} kr` : '…'}</b><span className="dempet">{tall ? `${tall.impuls} impulskjøp` : 'impulskjøp'} siste 30 dager</span></div>
       </div>
+      <Sunnhet />
+      <Varsler husstand={husstand} vis={vis} />
+      <MiddagAntall husstand={husstand} setHusstand={setHusstand} vis={vis} />
       <div className="kort skjema">
         <h2>Innstillinger</h2>
         <label>Ett glass (ml)

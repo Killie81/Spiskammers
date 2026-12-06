@@ -4,6 +4,7 @@
 // Bare innloggede brukere slipper gjennom: den offentlige app-nøkkelen alene er ikke nok.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -15,7 +16,7 @@ const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
 
 type Kandidat = { id: string; navn: string; merke?: string | null; ean?: string | null; sted: string; andel: number; holdbarhet?: string | null };
 
-const STEDER = "fryser, kjoleskap, bod, skap, skuffe";
+const STEDER = "fryser, kjoleskap, bod, skap, skuffe, husholdning (vaskemiddel, poser, folie, tørkerull o.l.)";
 const KATEGORIER = "drikke, meieri, kjott, fisk, frukt_gront, brod_bakst, torrvarer, hermetikk, frossen, palegg, sotsaker (sjokolade, godteri, chips, kjeks o.l.), hjemmelaget, annet";
 
 function idag() {
@@ -245,6 +246,206 @@ async function priserForVarer(varer: PrisVare[], nøkkel: string) {
   return ut;
 }
 
+// ---------- Onsdagspakken: ukesmeny, uttak ved laging, vurdering av varer og varsler ----------
+
+const UKEDAG = ["", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag"];
+
+// Dato, ukedag (1–7) og time i norsk tid.
+function norskTid(d = new Date()) {
+  const deler = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Oslo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false, weekday: "short",
+  }).formatToParts(d).map((p) => [p.type, p.value]));
+  const isodow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(deler.weekday) + 1;
+  return { dato: `${deler.year}-${deler.month}-${deler.day}`, isodow, time: Number(deler.hour) % 24 };
+}
+const plussDager = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const ukedagFor = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
+
+// Spør Claude og få JSON tilbake. Kaster en feil uten å røpe nøkkelen.
+async function claudeJson(key: string, tekst: string, maxTokens: number) {
+  let svar: Response;
+  try {
+    svar = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, messages: [{ role: "user", content: [{ type: "text", text: tekst }] }] }),
+    });
+  } catch { throw new Error("Fikk ikke kontakt med Claude"); }
+  if (!svar.ok) throw new Error(`Claude svarte ${svar.status}`);
+  const data = await svar.json();
+  const t: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  const m = t.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("Svaret var ikke JSON");
+  return JSON.parse(m[0]);
+}
+
+const OPPSKRIFT_KORT = `"rett": navn, "hvorfor": én kort setning, "fisk": true/false, "tid_min": heltall, "porsjoner": antall personer,
+ "ingredienser": [{"navn": som i butikken, "mengde": tall eller null, "enhet": "g", "kg", "ml", "dl", "l", "ss", "ts", "stk", "pk", "boks", "fedd" eller null, "basis": true for salt/pepper/olje/vann/mel/sukker}],
+ "fremgangsmate": [maks 5 korte steg], "bruker": [navn på lagervarer som brukes], "mangler": [ingredienser som må kjøpes, ikke basisvarer]`;
+
+const MENYREGLER = `- Sunn, næringsrik og proteinrik hverdagsmat. Minst mulig ultraprosessert mat: lag fra bunnen med råvarer, ikke ferdigretter, pølser eller ferdigsauser.
+- Fisk minst to dager i uka.
+- Bruk det familien har hjemme først, særlig ferskvarer som snart går ut.
+- Bland favoritter og nye retter.
+- Mandag–onsdag skal være raske, gjerne bygget på det som preppes søndag.
+- Torsdag lages det ikke middag: bruk noe ferdig prepet fra fryseren eller noe som bare varmes opp.
+- Søndag er prepdag og dag for en bedre middag (steik, stor gryte o.l.).
+- Mengdene skal passe antall personer den dagen.`;
+
+type MenyDag = { dato: string; antall: number; type: string };
+
+function dagTekst(d: MenyDag) {
+  const merknad = d.type === "ferdig" ? "INGEN MATLAGING – noe ferdig prepet som bare varmes opp"
+    : d.type === "sondag" ? "PREPDAG og bedre middag" : "vanlig middag";
+  return `- ${d.dato} ${UKEDAG[ukedagFor(d.dato)]} | ${d.antall} personer | ${merknad}`;
+}
+
+function lagerTekst(lager: { navn: string; kategori?: string | null; sted?: string; andel?: number; holdbarhet?: string | null }[]) {
+  return lager.map((l) => `- ${l.navn} | ${l.kategori ?? ""} | ${l.sted ?? ""} | ${Math.round((l.andel ?? 1) * 100)} %${l.holdbarhet ? ` | holdbar til ${l.holdbarhet}` : ""}`).join("\n") || "(tomt)";
+}
+
+function promptUkesmeny(dager: MenyDag[], lager: Parameters<typeof lagerTekst>[0], favoritter: string[], nylig: string[]) {
+  return `Du lager ukesmeny (middager) for en norsk familie. Dagens dato er ${idag()}.
+Dagene:
+${dager.map(dagTekst).join("\n")}
+Regler:
+${MENYREGLER}
+${favoritter.length ? `Favorittretter: ${favoritter.join(", ")}.` : ""}
+${nylig.length ? `Ikke gjenta disse fra de siste ukene: ${nylig.join(", ")}.` : ""}
+Dette har de hjemme:
+${lagerTekst(lager)}
+Svar KUN med ett JSON-objekt:
+{"dager": [{"dato": "ÅÅÅÅ-MM-DD", "type": "middag", "ferdig" eller "sondag", ${OPPSKRIFT_KORT}}],
+ "prep": [{"oppgave": kort beskrivelse av noe som lages søndag, "til": hvilken dag eller rett det er til}]}`;
+}
+
+function promptByttDag(dag: MenyDag, lager: Parameters<typeof lagerTekst>[0], unngå: string[], ønske: string | null) {
+  return `Foreslå én ny middag til en norsk familie.
+${dagTekst(dag)}
+Regler:
+${MENYREGLER}
+Ikke foreslå: ${unngå.join(", ") || "–"}.
+${ønske ? `Ønske: ${ønske}` : ""}
+Dette har de hjemme:
+${lagerTekst(lager)}
+Svar KUN med ett JSON-objekt: {"dato": "${dag.dato}", "type": "${dag.type}", ${OPPSKRIFT_KORT}}`;
+}
+
+type PlanPakning = { id: string; navn: string; mengde?: number | null; enhet?: string | null; andel?: number; stykkvis?: boolean; stk?: number };
+
+function promptUttakPlan(rett: string, porsjoner: number, ingredienser: string[], pakninger: PlanPakning[]) {
+  return `En familie har nettopp laget «${rett}» til ${porsjoner} personer med disse ingrediensene:
+${ingredienser.map((t, i) => `${i}: ${t}`).join("\n")}
+Pakninger fra lageret som ble brukt:
+${pakninger.map((p) => p.stykkvis
+    ? `- id=${p.id} | ${p.navn} | stykkvare | ${p.stk ?? 1} stk igjen`
+    : `- id=${p.id} | ${p.navn} | ${p.mengde ? `${p.mengde} ${p.enhet ?? ""}` : "ukjent størrelse"} | ${Math.round((p.andel ?? 1) * 100)} % igjen`).join("\n")}
+Regn ut hvor mye som er igjen i hver pakning etterpå. Bruk åpnede pakninger (under 100 %) først.
+Ikke trekk for små mengder som krydder, ss, ts eller en klype. Er størrelsen ukjent, gjør et fornuftig anslag.
+Svar KUN med ett JSON-objekt:
+{"uttak": [{"id": pakningens id, "igjen": 0 til 1 for vanlige pakninger, eller "stk": antall stk som ble brukt for stykkvarer}]}
+Pakninger som ikke ble brukt, utelates.`;
+}
+
+function promptKlassifiser(varer: { id: string; navn: string; kategori?: string | null }[]) {
+  return `Vurder disse varene fra en norsk husholdning:
+${varer.map((v) => `- id=${v.id} | ${v.navn} | ${v.kategori ?? ""}`).join("\n")}
+For hver vare:
+- "prosessering": "ravare" (uprosessert eller minimalt bearbeidet: frukt, grønt, kjøtt, fisk, egg, melk, mel, ris, havregryn),
+  "bearbeidet" (f.eks. ost, smør, brød, hermetiske tomater, røkt fisk), "ultra" (ultraprosessert: ferdigretter, pølser, brus, godteri, chips,
+  søte frokostblandinger, ferdigsauser, kjeks), eller null for ting som ikke er mat.
+- "proteinrik": true hvis varen er en god proteinkilde (kjøtt, fisk, egg, belgfrukter, kesam, cottage cheese, gresk yoghurt o.l.).
+- "forbruksvare": true for husholdningsvarer som brukes opp jevnlig (vaskemiddel, oppvaskmiddel, tørkerull, toalettpapir, poser, folie, bakepapir).
+- "apnet_dager": hvor mange dager varen holder seg i kjøleskapet etter åpning (f.eks. leverpostei 4, tacosaus 7, rømme 5, syltetøy 30),
+  eller null når det ikke er relevant (tørrvarer, frukt og grønt, husholdningsvarer).
+- "sunnere_alt": bare for "ultra": et konkret, sunnere alternativ på norsk med maks 8 ord. Ellers null.
+Svar KUN med ett JSON-objekt: {"varer": [{"id", "prosessering", "proteinrik", "forbruksvare", "apnet_dager", "sunnere_alt"}]}`;
+}
+
+// Data for menyen hentes fra databasen, slik at både appen og onsdagsjobben kan lage den.
+async function lagUkesmeny(db: any, h: { id: string; handledag?: number; middag_antall?: Record<string, number> }, key: string) {
+  const nå = norskTid();
+  const handledag = h.handledag ?? 4;
+  // Menyen starter på neste handledag (i morgen når den lages onsdag).
+  let fra = plussDager(nå.dato, 1);
+  while (ukedagFor(fra) !== handledag) fra = plussDager(fra, 1);
+  const dager: MenyDag[] = Array.from({ length: 7 }, (_, i) => {
+    const dato = plussDager(fra, i); const d = ukedagFor(dato);
+    return { dato, antall: Number(h.middag_antall?.[String(d)] ?? 4), type: d === 4 ? "ferdig" : d === 7 ? "sondag" : "middag" };
+  });
+  const [{ data: pk }, { data: fav }, { data: gamle }] = await Promise.all([
+    db.from("pakning").select("andel, holdbarhet, sted, produkt:produkt_id(navn, kategori)").eq("husstand_id", h.id).eq("status", "aktiv").limit(400),
+    db.from("oppskrift").select("navn").eq("husstand_id", h.id).eq("favoritt", true).limit(40),
+    db.from("ukesmeny").select("dager").eq("husstand_id", h.id).lt("fra", fra).order("fra", { ascending: false }).limit(2),
+  ]);
+  const lager = (pk ?? []).filter((p: any) => p.produkt?.kategori !== "ikke_mat" && p.sted !== "husholdning")
+    .map((p: any) => ({ navn: p.produkt?.navn, kategori: p.produkt?.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet }));
+  const nylig = (gamle ?? []).flatMap((m: any) => (m.dager ?? []).map((d: any) => d.rett)).filter(Boolean);
+  const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig), 12000);
+  const ut = dager.map((d) => ({ ...d, ...((r.dager ?? []).find((x: any) => x.dato === d.dato) ?? {}), antall: d.antall }));
+  const { data, error } = await db.from("ukesmeny")
+    .upsert({ husstand_id: h.id, fra, dager: ut, prep: r.prep ?? [], status: "forslag", laget: new Date().toISOString() }, { onConflict: "husstand_id,fra" })
+    .select().single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ---------- Varsler (Web Push) ----------
+// VAPID-nøklene lages første gang og lagres i app_nokkel, som bare serveren kan lese.
+async function vapid(admin: any) {
+  const { data } = await admin.from("app_nokkel").select("navn, verdi").in("navn", ["vapid_offentlig", "vapid_privat"]);
+  const finnes = Object.fromEntries((data ?? []).map((r: any) => [r.navn, r.verdi]));
+  if (finnes.vapid_offentlig && finnes.vapid_privat) return { offentlig: finnes.vapid_offentlig, privat: finnes.vapid_privat };
+  const k = webpush.generateVAPIDKeys();
+  await admin.from("app_nokkel").upsert([{ navn: "vapid_offentlig", verdi: k.publicKey }, { navn: "vapid_privat", verdi: k.privateKey }]);
+  return { offentlig: k.publicKey, privat: k.privateKey };
+}
+
+async function sendVarsel(admin: any, husstandId: string, varsel: { tittel: string; tekst: string; fane?: string }) {
+  const n = await vapid(admin);
+  webpush.setVapidDetails("https://spiskammers.vercel.app", n.offentlig, n.privat);
+  const { data: abo } = await admin.from("push_abonnement").select("id, abonnement").eq("husstand_id", husstandId);
+  let sendt = 0;
+  for (const a of abo ?? []) {
+    try {
+      await webpush.sendNotification(a.abonnement, JSON.stringify(varsel), { TTL: 60 * 60 * 12 });
+      sendt++;
+    } catch (e) {
+      // Utløpte abonnement (telefonen er byttet eller varsler slått av) fjernes.
+      const kode = (e as { statusCode?: number }).statusCode;
+      if (kode === 404 || kode === 410) await admin.from("push_abonnement").delete().eq("id", a.id);
+    }
+  }
+  return sendt;
+}
+
+// Kjøres hver hele time fra databasen. Dagen før handledag kl. 15: lag ukesmeny og send påminnelser.
+async function onsdagsjobb(admin: any, key: string) {
+  const nå = norskTid();
+  const { data: husstander } = await admin.from("husstand").select("id, handledag, middag_antall");
+  const logg: string[] = [];
+  for (const h of husstander ?? []) {
+    const dagFør = (h.handledag ?? 4) === 1 ? 7 : (h.handledag ?? 4) - 1;
+    if (nå.isodow !== dagFør || nå.time < 15) continue;
+    const { data: gjort } = await admin.from("varsel_logg").select("type").eq("husstand_id", h.id).eq("type", "onsdag").eq("dato", nå.dato);
+    if (gjort?.length) continue;
+    // Merk først, så en treg kjøring ikke gir doble varsler.
+    await admin.from("varsel_logg").insert({ husstand_id: h.id, type: "onsdag", dato: nå.dato });
+    let meny = false;
+    try { if (key) { await lagUkesmeny(admin, h, key); meny = true; } } catch (e) { logg.push(`meny: ${(e as Error).message}`); }
+    const { data: sjekk } = await admin.rpc("forbrukssjekk_for", { p_h: h.id });
+    const n = (sjekk ?? []).length;
+    if (meny) await sendVarsel(admin, h.id, { tittel: "Ukesmenyen er klar", tekst: "Se gjennom middagene og legg det som mangler på handlelisten.", fane: "kokebok" });
+    await sendVarsel(admin, h.id, {
+      tittel: "Sjekk handlelisten før i morgen",
+      tekst: n ? `${n} forbruksvarer bør sjekkes: ${(sjekk ?? []).slice(0, 3).map((s: any) => s.navn).join(", ")}${n > 3 ? " …" : ""}` : "Er det noe som mangler på listen?",
+      fane: "handle",
+    });
+    logg.push(`${h.id}: meny=${meny}, forbruk=${n}`);
+  }
+  return logg;
+}
+
 // Supabase gir funksjonen prosjektets offentlige nøkkel, enten som gammel anon-nøkkel eller ny publishable-nøkkel.
 function offentligNøkkel(): string {
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
@@ -264,6 +465,18 @@ function json(body: unknown, status = 200) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ feil: "Bruk POST" }, 405);
+
+  // Onsdagsjobben kalles fra databasen med et eget passord (x-cron), ikke av en innlogget bruker.
+  const URL_ = Deno.env.get("SUPABASE_URL")!;
+  const admin = () => createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const cron = req.headers.get("x-cron");
+  if (cron) {
+    const db = admin();
+    const { data: k } = await db.from("app_nokkel").select("verdi").eq("navn", "cron").single();
+    if (!k?.verdi || k.verdi !== cron) return json({ feil: "Nei" }, 401);
+    try { return json({ resultat: await onsdagsjobb(db, (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim()) }); }
+    catch (e) { return json({ feil: (e as Error).message }, 500); }
+  }
 
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, offentligNøkkel(), { auth: { persistSession: false } });
@@ -301,6 +514,36 @@ Deno.serve(async (req) => {
   // En gyldig nøkkel er én sammenhengende tekst som starter med sk-ant-. Sjekk før bruk, så nøkkelen aldri havner i en feilmelding.
   if (!/^sk-ant-[A-Za-z0-9_-]+$/.test(key)) {
     return json({ feil: "ANTHROPIC_API_KEY i Supabase har feil format. Lim inn bare nøkkelen (sk-ant-…), uten annen tekst." }, 500);
+  }
+
+  // ---------- Moduser som bruker databasen som den innloggede brukeren ----------
+  if (["vapid", "test_varsel", "ukesmeny", "bytt_dag", "uttak_plan", "klassifiser"].includes(input?.modus)) {
+    const db = createClient(URL_, offentligNøkkel(), { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
+    const { data: h } = await db.from("husstand").select("id, handledag, middag_antall").single();
+    if (!h) return json({ feil: "Fant ikke husstanden" }, 400);
+    const inn = input as any;
+    try {
+      if (input.modus === "vapid") return json({ resultat: { nøkkel: (await vapid(admin())).offentlig } });
+      if (input.modus === "test_varsel") {
+        const n = await sendVarsel(admin(), h.id, { tittel: "Spiskammers", tekst: "Varsler virker på denne telefonen.", fane: "mer" });
+        return json({ resultat: { sendt: n } });
+      }
+      if (input.modus === "ukesmeny") return json({ resultat: await lagUkesmeny(db, h, key) });
+      if (input.modus === "bytt_dag") {
+        const r = await claudeJson(key, promptByttDag(inn.dag, (inn.lager ?? []).slice(0, 250), (inn.unngå ?? []).slice(0, 30), inn.ønske ?? null), 3000);
+        return json({ resultat: r });
+      }
+      if (input.modus === "uttak_plan") {
+        const r = await claudeJson(key, promptUttakPlan(String(inn.rett ?? ""), Number(inn.porsjoner) || 4, (inn.ingredienser ?? []).slice(0, 60), (inn.pakninger ?? []).slice(0, 80)), 2000);
+        return json({ resultat: r });
+      }
+      if (input.modus === "klassifiser") {
+        const r = await claudeJson(key, promptKlassifiser((inn.varer ?? []).slice(0, 80)), 6000);
+        return json({ resultat: r });
+      }
+    } catch (e) {
+      return json({ feil: (e as Error).message }, 502);
+    }
   }
 
   const utenBilde = input?.modus === "middag" || input?.modus === "match" || (input?.modus === "liste" && input.tekst) || (input?.modus === "oppskrift" && (input.tekst || input.url));
