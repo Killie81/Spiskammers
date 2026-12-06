@@ -302,8 +302,8 @@ function lagerTekst(lager: { navn: string; kategori?: string | null; sted?: stri
 }
 
 // Menyen lages kort (bare retter og hva som mangler); full oppskrift hentes når dagen åpnes.
-const MENY_KORT = `"rett": navn, "hvorfor": én kort setning, "fisk": true/false, "tid_min": heltall,
- "bruker": [lagervarer som brukes], "mangler": [det som må kjøpes, med mengde, f.eks. "600 g torskefilet" – ikke basisvarer som salt, olje, mel]`;
+const MENY_KORT = `"rett": navn, "hvorfor": maks 12 ord, "fisk": true/false, "tid_min": heltall,
+ "bruker": [maks 4 viktigste lagervarer], "mangler": [maks 8 ting som må kjøpes, med mengde, f.eks. "600 g torskefilet" – ikke basisvarer som salt, olje, mel, krydder]`;
 
 function promptDagOppskrift(d: MenyDag & { rett: string; hvorfor?: string }, lager: Parameters<typeof lagerTekst>[0]) {
   return `Skriv oppskriften på «${d.rett}» til en norsk familie, ${d.antall} personer.
@@ -327,9 +327,9 @@ ${favoritter.length ? `Favorittretter: ${favoritter.join(", ")}.` : ""}
 ${nylig.length ? `Ikke gjenta disse fra de siste ukene: ${nylig.join(", ")}.` : ""}
 Dette har de hjemme:
 ${lagerTekst(lager)}
-Svar KUN med ett JSON-objekt:
+Svar KUN med ett kompakt JSON-objekt (ingen forklaring utenfor JSON, ingen ingredienslister eller fremgangsmåte):
 {"dager": [{"dato": "ÅÅÅÅ-MM-DD", "type": "middag", "ferdig" eller "sondag", ${MENY_KORT}}],
- "prep": [{"oppgave": kort beskrivelse av noe som lages søndag, "til": hvilken dag eller rett det er til}]}`;
+ "prep": [maks 5: {"oppgave": kort beskrivelse av noe som lages søndag, "til": hvilken dag eller rett det er til}]}`;
 }
 
 function promptByttDag(dag: MenyDag, lager: Parameters<typeof lagerTekst>[0], unngå: string[], ønske: string | null) {
@@ -394,7 +394,7 @@ async function lagUkesmeny(db: any, h: { id: string; handledag?: number; middag_
   const lager = (pk ?? []).filter((p: any) => p.produkt?.kategori !== "ikke_mat" && p.sted !== "husholdning")
     .map((p: any) => ({ navn: p.produkt?.navn, kategori: p.produkt?.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet }));
   const nylig = (gamle ?? []).flatMap((m: any) => (m.dager ?? []).map((d: any) => d.rett)).filter(Boolean);
-  const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig), 4000);
+  const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig), 9000);
   const ut = dager.map((d) => ({ ...d, ...((r.dager ?? []).find((x: any) => x.dato === d.dato) ?? {}), antall: d.antall }));
   const { data, error } = await db.from("ukesmeny")
     .upsert({ husstand_id: h.id, fra, dager: ut, prep: r.prep ?? [], status: "forslag", laget: new Date().toISOString() }, { onConflict: "husstand_id,fra" })
