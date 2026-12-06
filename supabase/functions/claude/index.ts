@@ -157,6 +157,8 @@ Regler:
   melk passer med lettmelk, helmelk og ekstra lett; smør med meierismør; løk med gul løk; hvetemel med vanlig hvetemel; hermetiske tomater med hakkede tomater på boks.
 - At navnet inneholder samme ord er IKKE nok. Eksempler som ikke passer: kondensert melk til melk, saltlakris til salt, stekt løk til løk,
   sjokoladepålegg til smør, sammalt hvetemel til hvetemel, hvite bønner i tomatsaus til hermetiske tomater, olivenolje til nøytral olje.
+- Ferske urter og grønnsaker er ikke det samme som tørket krydder: «Rosmarin, fersk» eller fersk persille passer ikke med tørket rosmarin/persille i krydderskuffen,
+  og omvendt. Står det «fersk» eller «(frukt og grønt)» ved ingrediensen, krever det en fersk vare.
 - Er du i tvil, svar null.
 - Passer flere, velg den som er åpnet eller har minst igjen.
 Svar KUN med ett JSON-objekt:

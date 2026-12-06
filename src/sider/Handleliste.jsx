@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase, rpc, hentLager, spørClaude } from '../supabase.js';
-import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteHandledag, stedNavn } from '../format.js';
+import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteHandledag, stedNavn, beholdningTekst } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
 import ListeImport from '../deler/ListeImport.jsx';
 import ForbruksSjekk from '../deler/ForbruksSjekk.jsx';
@@ -92,7 +92,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
         const bit = medKandidat.slice(i, i + 20);
         const lagerBit = [...new Map(bit.flatMap((x) => x.mulige).map((g) => [g.id, g])).values()];
         try {
-          const treff = await matchMotLager(bit.map((x) => ({ navn: x.v.navn })), lagerBit, spørClaude);
+          const treff = await matchMotLager(bit.map((x) => ({ navn: x.v.avdeling === 'frukt_gront' && !/fersk/i.test(x.v.navn) ? `${x.v.navn} (frukt og grønt)` : x.v.navn })), lagerBit, spørClaude);
           bit.forEach((x, n) => { if (treff[n]) funnet[x.v.id] = treff[n]; });
           if (aktiv) setILager({ ...funnet });
         } catch { /* prøv neste bit */ }
@@ -101,8 +101,8 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     }, 800);
     return () => { aktiv = false; clearTimeout(t); };
   }, [varer, lager]);
-  const lagerTekst = (g) => `${g.stykkvis || g.antall > 1 ? `${g.antall} ` : ''}${g.navn}${!g.stykkvis && Number(g.andel) < 1 ? ` (${Math.round(Number(g.andel) * 100)} %)` : ''} i ${stedNavn(g.sted).toLowerCase()}`;
-  const ikkeSamme = (v) => { avvis(v.navn, iLager[v.id].navn); setILager((m) => { const x = { ...m }; delete x[v.id]; return x; }); };
+  const lagerTekst = (g) => `${g.navn} – ${beholdningTekst(lager, g.produkt_id)}`;
+  const ikkeSamme = (v) => { avvis(v.navn, iLager[v.id].navn); avvis(`${v.navn} (frukt og grønt)`, iLager[v.id].navn); setILager((m) => { const x = { ...m }; delete x[v.id]; return x; }); };
 
   const endre = (id, felt) => setVarer((vs) => vs.map((v) => (v.id === id ? { ...v, ...felt } : v)));
 
@@ -279,6 +279,14 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
       )}
       {!stor && åpen === v.id && (
         <div className="hrad-valg">
+          <form className="nytt-navn" onSubmit={(e) => {
+            e.preventDefault();
+            const navn = new FormData(e.currentTarget).get('navn').trim();
+            if (navn && navn !== v.navn) { oppdater(v.id, { navn, produkt_id: null }); vis(`Endret til «${navn}»`); }
+          }}>
+            <input name="navn" defaultValue={v.navn} aria-label="Navn på varen" placeholder="F.eks. Rosmarin, fersk" />
+            <button type="submit">Lagre navn</button>
+          </form>
           <div className="teller liten">
             <button type="button" aria-label="Færre" onClick={() => v.antall > 1 && oppdater(v.id, { antall: v.antall - 1 })}>−</button>
             <b>{v.antall}</b>
@@ -370,7 +378,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
       </form>
       {harVi && (
         <div className="harvi">
-          <span><b>Dere har allerede:</b> {harVi.slice(0, 3).map((p) => `${p.antall > 1 ? `${p.antall} × ` : ''}${p.navn} (${stedNavn(p.sted)})`).join(', ')}</span>
+          <span><b>Dere har allerede:</b> {[...new Map(harVi.map((p) => [p.produkt_id, p])).values()].slice(0, 3).map((p) => `${p.navn} – ${beholdningTekst(lager, p.produkt_id)}`).join('; ')}</span>
           <span className="valg">
             <button type="button" onClick={() => leggTil(ny.trim())}>Legg til likevel</button>
             <button type="button" className="lenke" onClick={() => { setHarVi(null); setNy(''); }}>Avbryt</button>

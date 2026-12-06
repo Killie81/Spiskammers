@@ -21,6 +21,8 @@ const HL = [
   { id: 'h5', navn: 'Smør', antall: 1, avdeling: 'meieri', kilde: 'forslag', begrunnelse: 'Snart tom', avkrysset: false, status: 'aktiv' },
   { id: 'h6', navn: 'Kyllingfilet', antall: 2, avdeling: 'kjott', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
   { id: 'h9', navn: 'Sitroner', antall: 2, avdeling: 'frukt_gront', kilde: 'oppskrift', begrunnelse: 'Ukesmeny: fre, man', avkrysset: false, status: 'aktiv' },
+  { id: 'h10', navn: 'Sukker', antall: 1, avdeling: 'torrvarer', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
+  { id: 'h11', navn: 'Lettmelk', antall: 2, avdeling: 'meieri', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
   { id: 'h8', navn: 'Grandiosa', antall: 1, avdeling: 'frossen', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv', produkt: { prosessering: 'ultra', sunnere_alt: 'Hjemmelaget pizza med fullkornsbunn' } },
   { id: 'h7', navn: 'Tørkerull', antall: 1, avdeling: 'ikke_mat', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
 ];
@@ -30,7 +32,9 @@ LAGER.push({ id: 'k2', produkt_id: 'pg', sted: 'skap', andel: 0.5, holdbarhet: d
 LAGER.push({ id: 'l1', produkt_id: 'pl', sted: 'kjoleskap', andel: 1, holdbarhet: d(40), dato_type: 'best_for', apnet: null, apnet_dager: 4, navn: 'Leverpostei', merke: 'Stabburet', pakning_mengde: 250, pakning_enhet: 'g' });
 LAGER.push({ id: 'v1', produkt_id: 'pv', sted: 'husholdning', andel: 0.5, holdbarhet: null, dato_type: null, apnet: d(-20), navn: 'Oppvasktabletter', merke: 'Finish', pakning_mengde: 40, pakning_enhet: 'stk', forbruksvare: true });
 for (let i = 0; i < 3; i++) LAGER.push({ id: `s${i}`, produkt_id: 'ps', sted: 'kjoleskap', andel: 1, holdbarhet: d(12), dato_type: 'anslag', apnet: null, navn: 'Sitroner', merke: null, pakning_mengde: 1, pakning_enhet: 'stk', stykkvis: true });
-const KAT = {"Sitroner": "frukt_gront", "Leverpostei": "palegg", "Oppvasktabletter": "ikke_mat", "Lettmelk": "meieri", "Kjøttdeig": "kjott", "Norvegia": "meieri", "Laksefilet": "fisk", "Havregryn": "torrvarer", "Jasminris": "torrvarer", "Pepsi Max 1,5 l": "drikke", "Gulrøtter": "frukt_gront", "Lapskaus, 4 porsjoner": "hjemmelaget", "Bananer": "frukt_gront", "Kvikk Lunsj": "sotsaker", "Smågodt": "sotsaker"};
+LAGER.push({ id: 'su1', produkt_id: 'psu', sted: 'skap', andel: 0.5, holdbarhet: null, dato_type: null, apnet: d(-9), navn: 'Sukker', merke: 'Dansukker', pakning_mengde: 1000, pakning_enhet: 'g' });
+LAGER.push({ id: 'su2', produkt_id: 'psu', sted: 'bod', andel: 1, holdbarhet: null, dato_type: null, apnet: null, navn: 'Sukker', merke: 'Dansukker', pakning_mengde: 1000, pakning_enhet: 'g' });
+const KAT = {"Sukker": "torrvarer", "Sitroner": "frukt_gront", "Leverpostei": "palegg", "Oppvasktabletter": "ikke_mat", "Lettmelk": "meieri", "Kjøttdeig": "kjott", "Norvegia": "meieri", "Laksefilet": "fisk", "Havregryn": "torrvarer", "Jasminris": "torrvarer", "Pepsi Max 1,5 l": "drikke", "Gulrøtter": "frukt_gront", "Lapskaus, 4 porsjoner": "hjemmelaget", "Bananer": "frukt_gront", "Kvikk Lunsj": "sotsaker", "Smågodt": "sotsaker"};
 LAGER.forEach((p) => { p.kategori = KAT[p.navn] || 'annet'; });
 LAGER.forEach((p) => { p.tara_g = p.navn === 'Lettmelk' ? 32 : null; p.netto_g = p.pakning_mengde; });
 const KURV = [
