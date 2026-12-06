@@ -160,3 +160,32 @@ export function sorterLager(rader) {
 const FERSK = new Set(['meieri', 'kjott', 'fisk', 'frukt_gront', 'palegg', 'brod_bakst', 'hjemmelaget']);
 export const erFersk = (p) => FERSK.has(p?.kategori || '') && p?.sted !== 'fryser' && p?.sted !== 'husholdning';
 export const fristDager = (p) => (erFersk(p) ? dagerIgjen(p.holdbarhet) : null);
+
+// Hvor mye som er igjen, i gram/liter/stk i stedet for prosent. pakninger = lagerrader av samme vare.
+const tall = (x, des = 1) => Number(x.toFixed(des)).toLocaleString('nb-NO');
+export function mengdeTekst(pakninger) {
+  if (!pakninger.length) return '';
+  const p0 = pakninger[0];
+  if (p0.stykkvis) return `${pakninger.length} stk`;
+  const mengde = Number(p0.pakning_mengde) || 0;
+  const sum = pakninger.reduce((a, p) => a + Number(p.andel ?? 1), 0);
+  if (mengde && p0.pakning_enhet === 'g') {
+    const g = sum * mengde;
+    return g >= 1000 ? `${tall(g / 1000)} kg` : `${Math.max(10, Math.round(g / 10) * 10)} g`;
+  }
+  if (mengde && p0.pakning_enhet === 'ml') {
+    const ml = sum * mengde;
+    return ml >= 1000 ? `${tall(ml / 1000)} l` : ml >= 100 ? `${tall(ml / 100)} dl` : `${Math.round(ml)} ml`;
+  }
+  if (mengde && p0.pakning_enhet === 'stk') return `${Math.round(sum * mengde)} stk`;
+  // Ukjent pakningsstørrelse: antall pakker.
+  const hele = Math.round(sum * 2) / 2;
+  return hele <= 0.5 ? 'en halv pakke' : `${tall(hele)} ${hele === 1 ? 'pakke' : 'pakker'}`;
+}
+
+// Samme vare kan stå flere steder: «1 kg i skap + 500 g i bod».
+export function beholdningTekst(lager, produktId) {
+  const per = new Map();
+  for (const p of lager) if (p.produkt_id === produktId) per.set(p.sted, [...(per.get(p.sted) || []), p]);
+  return [...per.entries()].map(([sted, ps]) => `${mengdeTekst(ps)} i ${stedNavn(sted).toLowerCase()}`).join(' + ');
+}

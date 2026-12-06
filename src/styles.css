@@ -245,7 +245,7 @@ summary { min-height: 48px; display: flex; align-items: center; color: var(--sof
 .hrad-mer { width: 48px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--soft); }
 .hrad-valg { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--flate-2); }
 .hrad-valg select { width: auto; min-height: 44px; font-size: 15px; }
-.hrad-valg > button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--flate); font-weight: 600; font-size: 15px; }
+.hrad-valg > button, .hrad-valg .nytt-navn button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--flate); font-weight: 600; font-size: 15px; }
 .hrad-valg > button.på { background: var(--rav-svak); color: var(--rav); border-color: transparent; }
 .hrad-valg > button.kastet { color: var(--lyng); }
 .flagget { border-color: color-mix(in srgb, var(--lyng) 45%, var(--line)); }
@@ -550,3 +550,6 @@ p.liten { font-size: 13px; }
 .laget-uttak .rad-topp input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; accent-color: var(--fjord); }
 .laget-uttak .rad-topp span { flex: 1; }
 .hrad small.harlager { color: var(--rav); font-weight: 600; }
+.hrad-valg .nytt-navn { display: flex; gap: 8px; flex: 1 1 100%; }
+.hrad-valg .nytt-navn input { flex: 1; min-width: 0; }
+.hrad-valg .nytt-navn input { min-height: 44px; font-size: 16px; }
