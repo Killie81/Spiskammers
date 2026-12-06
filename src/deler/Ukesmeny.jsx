@@ -30,6 +30,21 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
   const [lager2, setLager2] = useState(false); // lager ny meny
   const [bytter, setBytter] = useState(null);
   const [legger, setLegger] = useState(false);
+  const [henter, setHenter] = useState(null); // dag som får oppskrift
+
+  // Full oppskrift hentes første gang dagen åpnes, og lagres i menyen.
+  async function seOppskrift(n) {
+    const d = meny.dager[n];
+    if ((d.ingredienser || []).length) { onVis(dagSomOppskrift(d)); return; }
+    setHenter(n);
+    try {
+      const r = await spørClaude({ modus: 'dag_oppskrift', dag: { dato: d.dato, antall: d.antall, type: d.type, rett: d.rett, hvorfor: d.hvorfor }, lager: lagerTekst });
+      const ny = { ...d, ingredienser: r.ingredienser || [], fremgangsmate: r.fremgangsmate || [], porsjoner: r.porsjoner || d.antall, tid_min: r.tid_min || d.tid_min };
+      await lagre({ dager: meny.dager.map((x, k) => (k === n ? ny : x)) });
+      onVis(dagSomOppskrift(ny));
+    } catch (e) { vis(`Fikk ikke hentet oppskriften: ${e.message}`); }
+    setHenter(null);
+  }
 
   useEffect(() => {
     // Gjeldende eller kommende meny: den siste som ikke er helt utløpt.
@@ -59,7 +74,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
         modus: 'bytt_dag', dag: { dato: d.dato, antall: d.antall, type: d.type },
         unngå: meny.dager.map((x) => x.rett).filter(Boolean), lager: lagerTekst,
       });
-      await lagre({ dager: meny.dager.map((x, k) => (k === n ? { ...x, ...ny, dato: d.dato, type: d.type, antall: d.antall } : x)) });
+      await lagre({ dager: meny.dager.map((x, k) => (k === n ? { ...x, ingredienser: [], fremgangsmate: [], porsjoner: d.antall, ...ny, dato: d.dato, type: d.type, antall: d.antall } : x)) });
     } catch (e) { vis(`Fikk ikke byttet: ${e.message}`); }
     setBytter(null);
   }
@@ -74,11 +89,13 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
       for (const d of meny.dager) {
         if (!d.antall) continue;
         for (const m of d.mangler || []) {
-          const navn = tekst(m).trim();
+          // «600 g torskefilet» → vare «Torskefilet», mengden i notatet.
+          const r = tekst(m).trim().match(/^(\d+(?:[.,]\d+)?\s*(?:g|kg|ml|dl|l|stk|pk|boks|bokser|fedd|pakker?)?\.?)\s+(.+)$/i);
+          const navn = (r ? r[2] : tekst(m)).trim();
           if (!navn) continue;
           const k = navn.toLowerCase();
           const x = samlet.get(k) || { navn: navn.charAt(0).toUpperCase() + navn.slice(1), dager: [] };
-          x.dager.push(KORT_DAG[ukedag(d.dato)]);
+          x.dager.push(`${KORT_DAG[ukedag(d.dato)]}${r ? ` ${r[1]}` : ''}`);
           samlet.set(k, x);
         }
       }
@@ -98,7 +115,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
         <h2>Ukesmeny</h2>
         <p className="dempet">Middager fra handledagen og en uke frem: sunt, fisk minst to ganger, mest mulig fra bunnen og fra det dere har hjemme. Lages automatisk dagen før handledagen.</p>
         <button type="button" className="primær stor" disabled={lager2} onClick={lagNy}>
-          {lager2 ? <><span className="spinn" /> Planlegger uka … (tar et minutt)</> : 'Lag ukesmeny nå'}
+          {lager2 ? <><span className="spinn" /> Planlegger uka …</> : 'Lag ukesmeny nå'}
         </button>
       </div>
     );
@@ -129,7 +146,8 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
                 <b className="rett">{d.rett || '–'}{d.fisk && <span className="fisk">Fisk</span>}</b>
                 {d.hvorfor && <small className="dempet">{d.hvorfor}</small>}
                 <div className="valg">
-                  {(d.ingredienser || []).length > 0 && <button type="button" onClick={() => onVis(dagSomOppskrift(d))}>Se oppskrift</button>}
+                  {d.rett && <button type="button" disabled={henter != null} onClick={() => seOppskrift(n)}>
+                    {henter === n ? <><span className="spinn liten" /> Henter …</> : 'Se oppskrift'}</button>}
                   <button type="button" className="lenke" disabled={bytter != null} onClick={() => bytt(n)}>
                     {bytter === n ? <><span className="spinn liten" /> Bytter …</> : <><Ikon navn="oppdater" størrelse={15} /> Bytt</>}
                   </button>
