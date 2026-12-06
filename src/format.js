@@ -4,6 +4,7 @@ export const STEDER = [
   ['bod', 'Bod'],
   ['skap', 'Skap'],
   ['skuffe', 'Skuffe'],
+  ['husholdning', 'Husholdning'],
 ];
 export const stedNavn = (s) => (STEDER.find(([v]) => v === s) || [s, s || '–'])[1];
 
@@ -157,5 +158,5 @@ export function sorterLager(rader) {
 // Bare ferskvarer varsles når de går ut på dato. Hermetikk, tørrvarer og det som ligger i fryseren
 // har datoen lagret, men vises ikke som «går ut snart».
 const FERSK = new Set(['meieri', 'kjott', 'fisk', 'frukt_gront', 'palegg', 'brod_bakst', 'hjemmelaget']);
-export const erFersk = (p) => FERSK.has(p?.kategori || '') && p?.sted !== 'fryser';
+export const erFersk = (p) => FERSK.has(p?.kategori || '') && p?.sted !== 'fryser' && p?.sted !== 'husholdning';
 export const fristDager = (p) => (erFersk(p) ? dagerIgjen(p.holdbarhet) : null);

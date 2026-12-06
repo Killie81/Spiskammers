@@ -3,6 +3,7 @@ import { rpc } from '../supabase.js';
 import { glassAndel, prosent, stedNavn, andelFraVekt } from '../format.js';
 import { Restbar, Holdbar } from './Rest.jsx';
 import ProsentVelger from './ProsentVelger.jsx';
+import DatoFelt from './DatoFelt.jsx';
 
 // Bekreft uttak av én pakning. Ett trykk lagrer.
 // foto = { andel_igjen, grunnlag_mengde, vekt_g } fra Claude, eller null ved manuelt uttak.
@@ -33,6 +34,21 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
     </div>
   );
 
+  // Første gang en pakning åpnes, får den ny holdbarhet (f.eks. leverpostei 4 dager, tacosaus 7).
+  // Ukjent: 14 dager. Er datoen på pakningen tidligere, beholdes den.
+  const åpnes = !pakning.apnet && !pakning.stykkvis && pakning.sted !== 'husholdning' && pakning.sted !== 'fryser'
+    && (pakning.apnet_dager != null || ['kjoleskap'].includes(pakning.sted) || ['palegg', 'meieri', 'hermetikk'].includes(pakning.kategori));
+  const [åpnetDato, setÅpnetDato] = useState(() => {
+    const d = new Date(); d.setDate(d.getDate() + (pakning.apnet_dager ?? 14));
+    const forslag = d.toLocaleDateString('sv-SE');
+    return pakning.holdbarhet && pakning.holdbarhet < forslag ? pakning.holdbarhet : forslag;
+  });
+  const datoBoks = åpnes && (
+    <div className="åpnet-dato">
+      <DatoFelt etikett={`Holdbar etter åpning${pakning.apnet_dager ? ` (${pakning.apnet_dager} dager)` : ''}`} verdi={åpnetDato} onEndre={setÅpnetDato} />
+    </div>
+  );
+
   async function lagre(nyAndel, type, beskrivelse) {
     setLagrer(true);
     try {
@@ -40,6 +56,10 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
         p_pakning: pakning.id, p_ny_andel: nyAndel, p_type: type, p_metode: metode, p_bilde: bildeSti || null,
       });
       await merkÅpnet(type);
+      if (åpnes && type === 'forbruk' && nyAndel > 0 && åpnetDato && åpnetDato !== pakning.holdbarhet) {
+        await rpc('sett_apnet_dato', { p_pakning: pakning.id, p_dato: åpnetDato });
+        beskrivelse += ` · holdbar til ${new Date(`${åpnetDato}T12:00:00`).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}`;
+      }
       if (måVelge && hvem && type === 'forbruk') beskrivelse += ` · åpnet av ${hvem}`;
       vis(`${pakning.navn}: ${beskrivelse}`, () => rpc('angre_hendelse', { p_hendelse: hid }));
       onFerdig();
@@ -116,6 +136,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
         <div className="nå"><Restbar andel={a} /><span>{prosent(a)} igjen nå</span></div>
       </div>
       {hvemBoks}
+      {datoBoks}
 
       {forslagIgjen != null && (
         <button type="button" className={`primær stor${vektAndel != null ? ' veid' : ''}`} disabled={låst}

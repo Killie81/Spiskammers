@@ -3,6 +3,7 @@ import { supabase, rpc, spørClaude, lastOppBilde } from '../supabase.js';
 import { krympBilde, lesStrekkode, tilBase64 } from '../bilde.js';
 import { holdbarTekst, kr, leggTilDager, andelFraVekt, nettoAv, gjettStykkvis, gjettAvdeling } from '../format.js';
 import Fotoknapp from '../deler/Fotoknapp.jsx';
+import DatoFelt from '../deler/DatoFelt.jsx';
 import { hentKurv, leggKurvILager } from '../kurv.js';
 import Kvittering from './Kvittering.jsx';
 import Ikon from '../deler/Ikon.jsx';
@@ -271,8 +272,8 @@ export default function Inn({ husstand, vis, gåTil, startModus = 'vare' }) {
             <span className="etikett">Lagringssted</span>
             <StedVelger valgt={v.lagringssted} onVelg={(id) => { sett('lagringssted', id); setSted(id); }} />
             <div className="to">
-              <label>{v.dato_type === 'siste_forbruksdag' ? 'Siste forbruksdag' : 'Best før'}
-                <input type="date" value={v.holdbarhet} onChange={(e) => { sett('holdbarhet', e.target.value); setDatoLest(false); }} /></label>
+              <DatoFelt etikett={v.dato_type === 'siste_forbruksdag' ? 'Siste forbruksdag' : 'Best før'}
+                verdi={v.holdbarhet} onEndre={(iso) => { sett('holdbarhet', iso); setDatoLest(false); }} />
               <label>Datotype<select value={v.dato_type} onChange={(e) => sett('dato_type', e.target.value)}>
                 <option value="best_for">Best før</option><option value="siste_forbruksdag">Siste forbruksdag</option></select></label>
             </div>

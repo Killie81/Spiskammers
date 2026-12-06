@@ -5,6 +5,8 @@ import { grupper, gjettAvdeling } from '../format.js';
 import { tolkLinje, ingrediensTekst, tilLinjer, fraClaude, matchMotLager, lagretMatch, statusMedTreff, avvis } from '../oppskrift.js';
 import Fotoknapp from '../deler/Fotoknapp.jsx';
 import Ikon from '../deler/Ikon.jsx';
+import LagetUttak from '../deler/LagetUttak.jsx';
+import Ukesmeny from '../deler/Ukesmeny.jsx';
 
 const tom = () => ({ navn: '', beskrivelse: '', porsjoner: 4, tid_min: null, kategori: 'middag', ingredienser: [], fremgangsmate: [], notat: '' });
 
@@ -86,11 +88,11 @@ export default function Kokebok({ husstand, vis, gåTil }) {
 
   if (visning.type === 'les') {
     return (
-      <OppskriftVisning o={visning.o} lager={lager}
+      <OppskriftVisning o={visning.o} lager={lager} vis={vis} onUttatt={() => hentLager().then(setLager).catch(() => {})}
         onTilbake={() => setVisning({ type: 'liste' })}
         onLagre={async (o) => { const ny = await lagre(o); if (ny) setVisning({ type: 'les', o: ny }); }}
         onFavoritt={async (o) => setVisning({ type: 'les', o: o.id ? await oppdater(o, { favoritt: !o.favoritt }) : { ...o, favoritt: !o.favoritt } })}
-        onLaget={async (o) => { const ny = await oppdater(o, { antall_laget: (o.antall_laget || 0) + 1, sist_laget: new Date().toISOString().slice(0, 10) }); setVisning({ type: 'les', o: ny }); vis('Notert. Husk å ta ut det dere brukte fra lageret.'); }}
+        onLaget={async (o) => { const ny = await oppdater(o, { antall_laget: (o.antall_laget || 0) + 1, sist_laget: new Date().toISOString().slice(0, 10) }); setVisning({ type: 'les', o: ny }); }}
         onRediger={(o) => setVisning({ type: 'rediger', o })}
         onSlett={slett}
         onHandleliste={påHandlelisten}
@@ -110,6 +112,7 @@ export default function Kokebok({ husstand, vis, gåTil }) {
 
   return (
     <section className="kolonne kokebok">
+      <Ukesmeny lager={lager} vis={vis} gåTil={gåTil} onVis={(o) => setVisning({ type: 'les', o })} />
       <div className="kort middagskort">
         <h2>Hva skal vi ha til middag?</h2>
         <p className="dempet">Claude ser i lageret og foreslår retter som bruker det dere har – det som går ut først, prioriteres.</p>
@@ -267,7 +270,7 @@ function Redigering({ o, onAvbryt, onLagre }) {
   );
 }
 
-function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, onRediger, onSlett, onHandleliste, gåTil }) {
+function OppskriftVisning({ o, lager, vis, onUttatt, onTilbake, onLagre, onFavoritt, onLaget, onRediger, onSlett, onHandleliste, gåTil }) {
   const [porsjoner, setPorsjoner] = useState(o.porsjoner || 4);
   const faktor = porsjoner / (o.porsjoner || 4);
   // Claude sjekker hvilke ingredienser som faktisk finnes i lageret.
@@ -290,6 +293,7 @@ function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, o
   const sjekk = statusMedTreff(o.ingredienser, treff);
   const [slettBekreft, setSlettBekreft] = useState(false);
   const [lagtTil, setLagtTil] = useState(false);
+  const [taUt, setTaUt] = useState(false);
   const bytt = (n) => setValgt((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
   const har = sjekk.filter((i) => i.status === 'har' || i.status === 'basis').length;
   // «Kjøp» på en vare Claude mente dere hadde: ikke den riktige varen. Huskes til neste gang.
@@ -359,7 +363,7 @@ function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, o
       <div className="valg">
         {o.id ? (
           <>
-            <button type="button" className="primær" onClick={() => onLaget(o)}>Vi lagde denne i dag</button>
+            <button type="button" className="primær" disabled={!treff} onClick={() => { setTaUt({ sjekk, porsjoner, faktor }); onLaget(o); }}>Vi lagde denne i dag</button>
             <button type="button" onClick={() => onRediger(o)}>Rediger</button>
             {slettBekreft
               ? <button type="button" className="kastet" onClick={() => onSlett(o)}>Ja, slett</button>
@@ -372,6 +376,8 @@ function OppskriftVisning({ o, lager, onTilbake, onLagre, onFavoritt, onLaget, o
           </>
         )}
       </div>
+      {taUt && <LagetUttak o={o} sjekk={taUt.sjekk} porsjoner={taUt.porsjoner} faktor={taUt.faktor} vis={vis}
+        onFerdig={() => { setTaUt(false); onUttatt?.(); }} onAvbryt={() => setTaUt(false)} />}
     </section>
   );
 }

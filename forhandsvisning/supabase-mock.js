@@ -20,12 +20,15 @@ const HL = [
   { id: 'h4', navn: 'Kaffe', antall: 1, avdeling: 'torrvarer', kilde: 'fast', begrunnelse: 'Fast vare', avkrysset: false, status: 'aktiv' },
   { id: 'h5', navn: 'Smør', antall: 1, avdeling: 'meieri', kilde: 'forslag', begrunnelse: 'Snart tom', avkrysset: false, status: 'aktiv' },
   { id: 'h6', navn: 'Kyllingfilet', antall: 2, avdeling: 'kjott', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
+  { id: 'h8', navn: 'Grandiosa', antall: 1, avdeling: 'frossen', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv', produkt: { prosessering: 'ultra', sunnere_alt: 'Hjemmelaget pizza med fullkornsbunn' } },
   { id: 'h7', navn: 'Tørkerull', antall: 1, avdeling: 'ikke_mat', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
 ];
 for (let i = 0; i < 5; i++) LAGER.push({ id: `b${i}`, produkt_id: 'pb', sted: 'bod', andel: 1, holdbarhet: d(4 + i % 2), dato_type: 'anslag', apnet: null, navn: 'Bananer', merke: null, pakning_mengde: 1, pakning_enhet: 'stk', stykkvis: true });
 LAGER.push({ id: 'k1', produkt_id: 'pk', sted: 'skap', andel: 1, holdbarhet: d(90), dato_type: 'best_for', apnet: null, navn: 'Kvikk Lunsj', merke: 'Freia', pakning_mengde: 47, pakning_enhet: 'g' });
 LAGER.push({ id: 'k2', produkt_id: 'pg', sted: 'skap', andel: 0.5, holdbarhet: d(60), dato_type: 'best_for', apnet: d(-1), apnet_av: 'Ola', navn: 'Smågodt', merke: null, pakning_mengde: 300, pakning_enhet: 'g' });
-const KAT = {"Lettmelk": "meieri", "Kjøttdeig": "kjott", "Norvegia": "meieri", "Laksefilet": "fisk", "Havregryn": "torrvarer", "Jasminris": "torrvarer", "Pepsi Max 1,5 l": "drikke", "Gulrøtter": "frukt_gront", "Lapskaus, 4 porsjoner": "hjemmelaget", "Bananer": "frukt_gront", "Kvikk Lunsj": "sotsaker", "Smågodt": "sotsaker"};
+LAGER.push({ id: 'l1', produkt_id: 'pl', sted: 'kjoleskap', andel: 1, holdbarhet: d(40), dato_type: 'best_for', apnet: null, apnet_dager: 4, navn: 'Leverpostei', merke: 'Stabburet', pakning_mengde: 250, pakning_enhet: 'g' });
+LAGER.push({ id: 'v1', produkt_id: 'pv', sted: 'husholdning', andel: 0.5, holdbarhet: null, dato_type: null, apnet: d(-20), navn: 'Oppvasktabletter', merke: 'Finish', pakning_mengde: 40, pakning_enhet: 'stk', forbruksvare: true });
+const KAT = {"Leverpostei": "palegg", "Oppvasktabletter": "ikke_mat", "Lettmelk": "meieri", "Kjøttdeig": "kjott", "Norvegia": "meieri", "Laksefilet": "fisk", "Havregryn": "torrvarer", "Jasminris": "torrvarer", "Pepsi Max 1,5 l": "drikke", "Gulrøtter": "frukt_gront", "Lapskaus, 4 porsjoner": "hjemmelaget", "Bananer": "frukt_gront", "Kvikk Lunsj": "sotsaker", "Smågodt": "sotsaker"};
 LAGER.forEach((p) => { p.kategori = KAT[p.navn] || 'annet'; });
 LAGER.forEach((p) => { p.tara_g = p.navn === 'Lettmelk' ? 32 : null; p.netto_g = p.pakning_mengde; });
 const KURV = [
@@ -44,7 +47,19 @@ const OPPSKRIFTER = [
     ingredienser: [{ navn: 'svinekjøtt', mengde: 600, enhet: 'g' }, { navn: 'poteter', mengde: 1, enhet: 'kg' }, { navn: 'gulrot', mengde: 3, enhet: 'stk' }, { navn: 'løk', mengde: 1, enhet: 'stk' }],
     fremgangsmate: ['Skjær alt i terninger og kok i 1 time.'] },
 ];
-const DATA = { prisminne: [{ produkt_id: 'x1', navn: 'Agurk', kategori: 'frukt_gront', siste_pris: 19.9, kilopris: null, butikk: 'Extra Finnsnes', dato: '2026-11-28' }, { produkt_id: 'x2', navn: 'Kyllingfilet', kategori: 'kjott', siste_pris: 109.9, kilopris: 157.0, butikk: 'Kiwi', dato: '2026-11-26' }, { produkt_id: 'x3', navn: 'Tørkerull', kategori: 'ikke_mat', siste_pris: 54.9, kilopris: null, butikk: 'Rema 1000', dato: '2026-11-20' }], handleliste_mal: [{ id: 'm1', navn: 'Jul', varer: [{ navn: 'Ribbe', antall: 1, avdeling: 'kjott' }, { navn: 'Seterrømme', antall: 2, avdeling: 'meieri' }] }], oppskrift: OPPSKRIFTER, kurv_vare: KURV, produkt: [], beholder: [{ id: 'b1', navn: 'Krydderglass', vekt_g: 85 }, { id: 'b2', navn: 'Glassboks 1 l', vekt_g: 410 }], lager: LAGER, handleliste_vare: HL, unormal_uke: [{ uke: '2026-11-16' }], husstand: [{ id: 'h', navn: 'Hjemme', glass_ml: 300, handledag: 4, handletime: 14, personer: ['Kari', 'Ola', 'Nora', 'Per'], trumf_prosent: 1, coop_prosent: 5, butikker: [{ id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi' }, { id: 2, navn: 'Rema 1000 Finnsnes', kjede: 'rema_1000' }, { id: 3, navn: 'Extra Finnsnes', kjede: 'coop_extra' }], prisvalg: null }],
+const torsdag = (() => { const t = new Date(); const g = (4 - (t.getDay() || 7) + 7) % 7 || 7; return g; })();
+const MENY = [
+  ['ferdig', 4, 'Lapskaus fra fryseren', 'Ferdig prepet – bare varm opp', false],
+  ['middag', 4, 'Ovnsbakt laks med rotgrønnsaker', 'Bruker laksen i fryseren og gulrøttene som snart går ut', true],
+  ['middag', 4, 'Kyllinggryte med kikerter og ris', 'Proteinrik og mettende, ris har dere nok av', false],
+  ['sondag', 4, 'Langtidsstekt svinenakke med rødkål', 'Søndagsmiddag mens dere prepper uka', false],
+  ['middag', 3, 'Torsk med smørdampede grønnsaker', 'Rask hverdagsfisk på 25 minutter', true],
+  ['middag', 3, 'Rester av svinenakke i wraps', 'Bruker søndagssteken, klar på 15 minutter', false],
+  ['middag', 3, 'Linsesuppe med egg og grovbrød', 'Preppet søndag, bare varm opp', false],
+].map(([type, antall, rett, hvorfor, fisk], i) => ({ dato: d(torsdag + i), type, antall, rett, hvorfor, fisk, porsjoner: antall, tid_min: 30,
+  ingredienser: [{ navn: fisk ? 'laksefilet' : 'kjøttdeig', mengde: 500, enhet: 'g' }, { navn: 'gulrøtter', mengde: 4, enhet: 'stk' }, { navn: 'salt', basis: true }],
+  fremgangsmate: ['Forvarm ovnen til 200 grader.', 'Stek i 20 minutter.'], mangler: i % 2 ? ['Brokkoli', 'Sitron'] : ['Brokkoli'] }));
+const DATA = { ukesmeny: [{ id: 'u1', fra: d(torsdag), status: 'forslag', dager: MENY, prep: [{ oppgave: 'Kok en stor gryte linsesuppe', til: 'onsdag' }, { oppgave: 'Kok ris og kylling til tre lunsjbokser', til: 'man–ons' }] }], prisminne: [{ produkt_id: 'x1', navn: 'Agurk', kategori: 'frukt_gront', siste_pris: 19.9, kilopris: null, butikk: 'Extra Finnsnes', dato: '2026-11-28' }, { produkt_id: 'x2', navn: 'Kyllingfilet', kategori: 'kjott', siste_pris: 109.9, kilopris: 157.0, butikk: 'Kiwi', dato: '2026-11-26' }, { produkt_id: 'x3', navn: 'Tørkerull', kategori: 'ikke_mat', siste_pris: 54.9, kilopris: null, butikk: 'Rema 1000', dato: '2026-11-20' }], handleliste_mal: [{ id: 'm1', navn: 'Jul', varer: [{ navn: 'Ribbe', antall: 1, avdeling: 'kjott' }, { navn: 'Seterrømme', antall: 2, avdeling: 'meieri' }] }], oppskrift: OPPSKRIFTER, kurv_vare: KURV, produkt: [], beholder: [{ id: 'b1', navn: 'Krydderglass', vekt_g: 85 }, { id: 'b2', navn: 'Glassboks 1 l', vekt_g: 410 }], lager: LAGER, handleliste_vare: HL, unormal_uke: [{ uke: '2026-11-16' }], husstand: [{ id: 'h', navn: 'Hjemme', glass_ml: 300, handledag: 4, handletime: 14, personer: ['Kari', 'Ola', 'Nora', 'Per'], trumf_prosent: 1, coop_prosent: 5, butikker: [{ id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi' }, { id: 2, navn: 'Rema 1000 Finnsnes', kjede: 'rema_1000' }, { id: 3, navn: 'Extra Finnsnes', kjede: 'coop_extra' }], prisvalg: null }],
   utgift: [{ type: 'pose', belop: 4.5, antall: 1 }, { type: 'pose', belop: 9, antall: 2 }, { type: 'pant', belop: 6 }], hendelse: [{ id: 'a' }, { id: 'b' }] };
 const kjede = (tabell) => { const svar = { data: DATA[tabell] || [], error: null };
   const k = new Proxy({}, { get: (_, p) => p === 'then' ? (r) => r(svar) : p === 'single' ? () => Promise.resolve({ data: (DATA[tabell] || [])[0], error: null }) : () => k });
@@ -54,7 +69,9 @@ export const supabase = {
   auth: { getSession: async () => ({ data: { session: { user: { id: 'u' } } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
   from: kjede,
 };
-export async function rpc(navn, a) { if (navn === 'ta_ut_stk') return Array.from({ length: a.p_antall }, (_, i) => `h${i}`); if (navn === 'registrer_inn') return ['x']; return navn === 'opprett_husstand' ? 'h' : null; }
+export async function rpc(navn, a) {
+  if (navn === 'forbrukssjekk') return [{ produkt_id: 'pv', navn: 'Oppvasktabletter Finish', dager: 34, intervall: 30, i_lager: 0.5 }, { produkt_id: 'pw', navn: 'Omo Color', dager: 61, intervall: 45, i_lager: 0 }];
+  if (navn === 'sunnhet') return [{ maned: d(0), totalt: 4200, ultra: 760, protein: 1450, vurdert: 3900 }, { maned: d(-30), totalt: 5100, ultra: 1180, protein: 1300, vurdert: 4600 }]; if (navn === 'ta_ut_stk') return Array.from({ length: a.p_antall }, (_, i) => `h${i}`); if (navn === 'registrer_inn') return ['x']; return navn === 'opprett_husstand' ? 'h' : null; }
 export async function hentLager() { return LAGER; }
 export async function spørClaude(b) {
   if (b.modus === 'uttak' && globalThis.MOCK_BANAN) return { pakning_id: 'b0', vare: 'Banan', antall_stk: 2, andel_igjen: null, grunnlag_mengde: 'To bananer' };
@@ -65,6 +82,10 @@ export async function spørClaude(b) {
     { navn: 'Kremfløte', antall: 2, notat: 'god dato', avdeling: 'meieri' }, { navn: 'Kransekakemasse', antall: 1, notat: 'Odense grønn, 1 kg', avdeling: 'torrvarer' },
     { navn: 'Tørkede tranebær', antall: 1, notat: 'henger ofte ved grønnsakene', avdeling: 'torrvarer' }, { navn: 'Stekespade', antall: 1, avdeling: 'ikke_mat' },
     { navn: 'Lyspærer', antall: 1, avdeling: 'ikke_mat' } ] };
+  if (b.modus === 'uttak_plan') return { uttak: b.pakninger.map((p) => (p.stykkvis ? { id: p.id, stk: 1 } : { id: p.id, igjen: Math.max(0, p.andel - 0.5) })) };
+  if (b.modus === 'bytt_dag') return { ...MENY[1], rett: 'Fiskesuppe med reker og grønnsaker', hvorfor: 'Byttet – fortsatt fisk og raskt' };
+  if (b.modus === 'ukesmeny') return DATA.ukesmeny[0];
+  if (b.modus === 'klassifiser') return { varer: [] };
   if (b.modus === 'match') return { treff: b.ingredienser.map((x) => ({ i: x.i, id: (b.lagervarer.find((l) => l.navn.toLowerCase() === x.navn.toLowerCase()) || {}).id || null })) };
   if (b.modus === 'butikker') return { butikker: [
     { id: 1, navn: 'Kiwi Finnsnes', kjede: 'kiwi', adresse: 'Storgata 1, 9300 Finnsnes', postnr: '9300' },

@@ -4,6 +4,7 @@ import { stedNavn, prosent, fristDager, grupper, sorterLager, TYPER, typeNavn } 
 import { Restbar, Holdbar } from '../deler/Rest.jsx';
 import UttakBekreft from '../deler/UttakBekreft.jsx';
 import ProsentVelger from '../deler/ProsentVelger.jsx';
+import DatoFelt from '../deler/DatoFelt.jsx';
 import Ikon, { StedMerke } from '../deler/Ikon.jsx';
 import StedVelger, { tellPerSted } from '../deler/StedVelger.jsx';
 
@@ -171,9 +172,7 @@ function Redigering({ vare, vis, onFerdig, onAvbryt }) {
         <ProsentVelger verdi={andel / 100} onEndre={(x) => setAndel(Math.round(x * 100))} valg={[100, 75, 50, 25]}
           etikett={(vare.antall || 1) > 1 ? 'Mengde igjen (gjelder alle)' : 'Mengde igjen'} />
       )}
-      <label>Holdbar til
-        <input type="date" value={dato} onChange={(e) => setDato(e.target.value)} />
-      </label>
+      <DatoFelt verdi={dato} onEndre={setDato} />
       {dato && <button type="button" className="lenke venstre" onClick={() => setDato('')}>Fjern datoen</button>}
       <div className="valg">
         <button type="button" className="primær" disabled={lagrer} onClick={lagre}>Lagre</button>

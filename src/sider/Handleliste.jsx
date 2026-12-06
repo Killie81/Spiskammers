@@ -3,6 +3,7 @@ import { supabase, rpc, hentLager, spørClaude } from '../supabase.js';
 import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteHandledag, stedNavn } from '../format.js';
 import Ikon from '../deler/Ikon.jsx';
 import ListeImport from '../deler/ListeImport.jsx';
+import ForbruksSjekk from '../deler/ForbruksSjekk.jsx';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
 import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf, prisHos, lagMinne, fraMinne, kiloprisFor, KILOVARER } from '../priser.js';
@@ -39,7 +40,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
 
   const last = useCallback(async () => {
     const [{ data, error }, l, k] = await Promise.all([
-      supabase.from('handleliste_vare').select('*, produkt:produkt_id(ean, kassal_ean)').eq('status', 'aktiv').order('opprettet'),
+      supabase.from('handleliste_vare').select('*, produkt:produkt_id(ean, kassal_ean, prosessering, sunnere_alt)').eq('status', 'aktiv').order('opprettet'),
       hentLager().catch(() => []),
       hentKurv().catch(() => []),
     ]);
@@ -152,7 +153,9 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     const navn = ny.trim();
     if (!navn) return;
     const n = navn.toLowerCase();
-    const treff = grupper(lager).filter((p) => p.navn.toLowerCase().includes(n) || n.includes(p.navn.toLowerCase()));
+    // Under 15 % igjen regnes som brukt opp, og gir ikke «dere har allerede».
+    const treff = grupper(lager).filter((p) => (p.navn.toLowerCase().includes(n) || n.includes(p.navn.toLowerCase()))
+      && (Number(p.andel) >= 0.15 || (p.antall || 1) > 1));
     if (treff.length && !harVi) { setHarVi(treff); return; }
     leggTil(navn);
   }
@@ -173,6 +176,12 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
   }
 
   if (!varer) return <p className="midt"><span className="spinn" /></p>;
+
+  // Sunnere alternativ vises av og til, ikke på hver tur: høyst to rader, og ulike rader fra uke til uke.
+  const uke = Math.floor(Date.now() / 6048e5);
+  const sunnereIder = varer.filter((v) => v.produkt?.prosessering === 'ultra' && v.produkt?.sunnere_alt)
+    .map((v) => v.id).sort((a, b) => ((parseInt(a.slice(0, 6), 16) + uke * 7919) % 97) - ((parseInt(b.slice(0, 6), 16) + uke * 7919) % 97)).slice(0, 2);
+  const visSunnere = (id) => uke % 2 === 0 && sunnereIder.includes(id);
 
   const flagget = varer.filter((v) => v.kontroll === 'ikke_pa_kvittering');
   const vanlige = varer.filter((v) => v.kontroll !== 'ikke_pa_kvittering');
@@ -205,6 +214,8 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
                   : sist?.siste_pris
                   ? <small className="prisinfo">≈ {kr(Number(sist.siste_pris) * (v.antall || 1))} kr{sist.butikk ? ` (sist på ${sist.butikk})` : ' (sist kjøpt)'}</small>
                   : null}
+                {v.produkt?.prosessering === 'ultra' && v.produkt?.sunnere_alt && visSunnere(v.id)
+                  && <small className="sunnere">Sunnere: {v.produkt.sunnere_alt}</small>}
                 {annet && <small className="billigere">{annet.prosent} % billigere på {butikkNavn(annet.kjede)}: {kr(annet.pris)} kr</small>}
               </>
             );
@@ -262,6 +273,8 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
       )}
 
       {importerer && <ListeImport husstand={husstand} vis={vis} onLukk={() => setImporterer(false)} onFerdig={() => { setImporterer(false); last(); }} />}
+
+      {!tur && <ForbruksSjekk husstand={husstand} vis={vis} onLagtTil={last} />}
 
       {kurv.length > 0 && !ferdig && (
         <div className="banner rolig">
