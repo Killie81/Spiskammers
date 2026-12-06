@@ -4,6 +4,7 @@ import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteH
 import Ikon from '../deler/Ikon.jsx';
 import ListeImport from '../deler/ListeImport.jsx';
 import ForbruksSjekk from '../deler/ForbruksSjekk.jsx';
+import { matchMotLager, avvis } from '../oppskrift.js';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
 import { sammenlign, billigereAnnetSted, kjedeNavn, erTrippelTrumf, prisHos, lagMinne, fraMinne, kiloprisFor, KILOVARER } from '../priser.js';
@@ -55,6 +56,25 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     document.addEventListener('visibilitychange', påFokus);
     return () => document.removeEventListener('visibilitychange', påFokus);
   }, [last]);
+
+  // «Dere har allerede»: Claude sjekker varene på listen mot lageret (ikke bare navnelikhet,
+  // så sitronsaft er ikke sitron). Under 15 % igjen regnes som brukt opp. Svaret huskes til lageret endrer seg.
+  const [iLager, setILager] = useState({});
+  useEffect(() => {
+    if (!varer?.length || !lager.length) { setILager({}); return undefined; }
+    const kandidater = varer.filter((v) => !v.avkrysset && v.kontroll !== 'ikke_pa_kvittering');
+    const grupperte = grupper(lager).filter((p) => Number(p.andel) >= 0.15 || (p.antall || 1) > 1);
+    if (!kandidater.length || !grupperte.length) { setILager({}); return undefined; }
+    let aktiv = true;
+    const t = setTimeout(() => {
+      matchMotLager(kandidater.map((v) => ({ navn: v.navn })), grupperte, spørClaude)
+        .then((treff) => aktiv && setILager(Object.fromEntries(kandidater.map((v, n) => [v.id, treff[n]]).filter(([, g]) => g))))
+        .catch(() => {});
+    }, 800);
+    return () => { aktiv = false; clearTimeout(t); };
+  }, [varer, lager]);
+  const lagerTekst = (g) => `${g.stykkvis || g.antall > 1 ? `${g.antall} ` : ''}${g.navn}${!g.stykkvis && Number(g.andel) < 1 ? ` (${Math.round(Number(g.andel) * 100)} %)` : ''} i ${stedNavn(g.sted).toLowerCase()}`;
+  const ikkeSamme = (v) => { avvis(v.navn, iLager[v.id].navn); setILager((m) => { const x = { ...m }; delete x[v.id]; return x; }); };
 
   const endre = (id, felt) => setVarer((vs) => vs.map((v) => (v.id === id ? { ...v, ...felt } : v)));
 
@@ -199,6 +219,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           {kurvFor(v.id)
             ? <small className="kurvinfo"><Ikon navn="kamera" størrelse={13} /> {kurvTekst(kurvFor(v.id))}</small>
             : !stor && v.begrunnelse && <small>{v.begrunnelse}</small>}
+          {!v.avkrysset && iLager[v.id] && <small className="harlager">Har allerede: {lagerTekst(iLager[v.id])}</small>}
           {!v.avkrysset && (() => {
             const her = valgtKjede ? prisHos(v, valgtKjede) : null;
             const annet = valgtKjede ? billigereAnnetSted(v, valgtKjede, kjeder, husstand, handledato) : null;
@@ -240,6 +261,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           </select>
           <button type="button" className={v.kilde === 'fast' ? 'på' : ''} onClick={() => fast(v)}><Ikon navn="stjerne" størrelse={18} /> {v.kilde === 'fast' ? 'Fast' : 'Gjør fast'}</button>
           <button type="button" className="kastet" onClick={() => fjern(v)}><Ikon navn="kryss" størrelse={18} /> Fjern</button>
+          {iLager[v.id] && <button type="button" onClick={() => ikkeSamme(v)}>Ikke samme vare som {iLager[v.id].navn}</button>}
         </div>
       )}
     </li>

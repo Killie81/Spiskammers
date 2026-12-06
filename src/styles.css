@@ -549,3 +549,4 @@ p.liten { font-size: 13px; }
 .laget-uttak .rad-topp { display: flex !important; grid-template-columns: none; }
 .laget-uttak .rad-topp input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; accent-color: var(--fjord); }
 .laget-uttak .rad-topp span { flex: 1; }
+.hrad small.harlager { color: var(--rav); font-weight: 600; }
