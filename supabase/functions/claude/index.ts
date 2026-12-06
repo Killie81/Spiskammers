@@ -295,10 +295,11 @@ async function claudeJson(key: string, tekst: string, maxTokens: number) {
 
 const MENYREGLER = `- Sunn, næringsrik og proteinrik hverdagsmat. Minst mulig ultraprosessert mat: lag fra bunnen med råvarer, ikke ferdigretter, pølser eller ferdigsauser.
 - Fisk minst to dager i uka.
-- Bruk det familien har hjemme først, særlig ferskvarer som snart går ut.
+- Bruk det familien har hjemme først: kjøtt, fisk og ferdigretter i FRYSEREN skal brukes før noe nytt kjøpes, og ferskvarer som snart går ut prioriteres.
+- "mangler" skal aldri inneholde noe som finnes i lageret (f.eks. ikke kjøpe kjøttdeig, laks eller torsk når det ligger i fryseren). Tin fra fryseren i stedet.
 - Bland favoritter og nye retter.
 - Mandag–onsdag skal være raske, gjerne bygget på det som preppes søndag.
-- Torsdag lages det ikke middag: bruk noe ferdig prepet fra fryseren eller noe som bare varmes opp.
+- Torsdag lages det ikke middag: velg en hjemmelaget ferdigrett fra fryseren (f.eks. lasagne, fiskegrateng, lapskaus) eller noe som ble prepet søndag. Ingenting skal kjøpes til torsdag.
 - Søndag er prepdag og dag for en bedre middag (steik, stor gryte o.l.).
 - Mengdene skal passe antall personer den dagen.`;
 
@@ -310,8 +311,42 @@ function dagTekst(d: MenyDag) {
   return `- ${d.dato} ${UKEDAG[ukedagFor(d.dato)]} | ${d.antall} personer | ${merknad}`;
 }
 
-function lagerTekst(lager: { navn: string; kategori?: string | null; sted?: string; andel?: number; holdbarhet?: string | null }[]) {
-  return lager.map((l) => `- ${l.navn} | ${l.kategori ?? ""} | ${l.sted ?? ""} | ${Math.round((l.andel ?? 1) * 100)} %${l.holdbarhet ? ` | holdbar til ${l.holdbarhet}` : ""}`).join("\n") || "(tomt)";
+type LagerRad = { navn: string; kategori?: string | null; sted?: string; andel?: number; holdbarhet?: string | null };
+
+// Lageret gruppert og kompakt, så hele lageret får plass: fryser og kjøleskap med antall og dato,
+// tørrvarer bare som navneliste. Godteri, drikke og husholdning tas ikke med.
+function lagerTekst(lager: LagerRad[]) {
+  const bort = new Set(["sotsaker", "drikke", "ikke_mat"]);
+  const grupper = new Map<string, { navn: string; kategori: string; sted: string; antall: number; andel: number; dato: string | null }>();
+  for (const l of lager) {
+    if (!l.navn || bort.has(l.kategori ?? "") || l.sted === "husholdning") continue;
+    const k = `${l.sted}|${l.navn.toLowerCase()}`;
+    const g = grupper.get(k) ?? { navn: l.navn, kategori: l.kategori ?? "", sted: l.sted ?? "", antall: 0, andel: 0, dato: null };
+    g.antall++; g.andel += Number(l.andel ?? 1);
+    if (l.holdbarhet && (!g.dato || l.holdbarhet < g.dato)) g.dato = l.holdbarhet;
+    grupper.set(k, g);
+  }
+  const alle = [...grupper.values()];
+  const linjer = (sted: string) => alle.filter((g) => g.sted === sted)
+    .map((g) => `- ${g.navn} (${g.kategori}) ${g.antall > 1 ? `${g.antall} stk` : `${Math.round(g.andel * 100)} %`}${g.dato ? `, holdbar til ${g.dato}` : ""}`).join("\n");
+  const navn = (sted: string) => alle.filter((g) => g.sted === sted).map((g) => g.navn).join(", ");
+  return `FRYSER (bruk dette – middagsråvarer og ferdigretter dere allerede har):
+${linjer("fryser") || "(tomt)"}
+KJØLESKAP:
+${linjer("kjoleskap") || "(tomt)"}
+Tørrvarer, hermetikk og krydder (bod/skap/skuffe): ${[navn("bod"), navn("skap"), navn("skuffe")].filter(Boolean).join(", ") || "(tomt)"}`;
+}
+
+// Hele det aktive lageret (PostgREST gir høyst 1000 rader per kall).
+async function hentMenyLager(db: any, husstandId: string): Promise<LagerRad[]> {
+  const ut: LagerRad[] = [];
+  for (let fra = 0; fra < 5000; fra += 1000) {
+    const { data } = await db.from("pakning").select("andel, holdbarhet, sted, produkt:produkt_id(navn, kategori)")
+      .eq("husstand_id", husstandId).eq("status", "aktiv").range(fra, fra + 999);
+    for (const p of data ?? []) ut.push({ navn: p.produkt?.navn, kategori: p.produkt?.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet });
+    if ((data ?? []).length < 1000) break;
+  }
+  return ut;
 }
 
 // Menyen lages kort (bare retter og hva som mangler); full oppskrift hentes når dagen åpnes.
@@ -399,13 +434,11 @@ async function lagUkesmeny(db: any, h: { id: string; handledag?: number; middag_
     const dato = plussDager(fra, i); const d = ukedagFor(dato);
     return { dato, antall: Number(h.middag_antall?.[String(d)] ?? 4), type: d === 4 ? "ferdig" : d === 7 ? "sondag" : "middag" };
   });
-  const [{ data: pk }, { data: fav }, { data: gamle }] = await Promise.all([
-    db.from("pakning").select("andel, holdbarhet, sted, produkt:produkt_id(navn, kategori)").eq("husstand_id", h.id).eq("status", "aktiv").limit(400),
+  const [lager, { data: fav }, { data: gamle }] = await Promise.all([
+    hentMenyLager(db, h.id),
     db.from("oppskrift").select("navn").eq("husstand_id", h.id).eq("favoritt", true).limit(40),
     db.from("ukesmeny").select("dager").eq("husstand_id", h.id).lt("fra", fra).order("fra", { ascending: false }).limit(2),
   ]);
-  const lager = (pk ?? []).filter((p: any) => p.produkt?.kategori !== "ikke_mat" && p.sted !== "husholdning")
-    .map((p: any) => ({ navn: p.produkt?.navn, kategori: p.produkt?.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet }));
   const nylig = (gamle ?? []).flatMap((m: any) => (m.dager ?? []).map((d: any) => d.rett)).filter(Boolean);
   const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig), 9000);
   const ut = dager.map((d) => ({ ...d, ...((r.dager ?? []).find((x: any) => x.dato === d.dato) ?? {}), antall: d.antall }));
@@ -557,11 +590,11 @@ Deno.serve(async (req) => {
       }
       if (input.modus === "ukesmeny") return json({ resultat: await lagUkesmeny(db, h, key) });
       if (input.modus === "bytt_dag") {
-        const r = await claudeJson(key, promptByttDag(inn.dag, (inn.lager ?? []).slice(0, 250), (inn.unngå ?? []).slice(0, 30), inn.ønske ?? null), 3000);
+        const r = await claudeJson(key, promptByttDag(inn.dag, await hentMenyLager(db, h.id), (inn.unngå ?? []).slice(0, 30), inn.ønske ?? null), 3000);
         return json({ resultat: r });
       }
       if (input.modus === "dag_oppskrift") {
-        return json({ resultat: await claudeJson(key, promptDagOppskrift(inn.dag, (inn.lager ?? []).slice(0, 250)), 4000) });
+        return json({ resultat: await claudeJson(key, promptDagOppskrift(inn.dag, await hentMenyLager(db, h.id)), 4000) });
       }
       if (input.modus === "uttak_plan") {
         const r = await claudeJson(key, promptUttakPlan(String(inn.rett ?? ""), Number(inn.porsjoner) || 4, (inn.ingredienser ?? []).slice(0, 60), (inn.pakninger ?? []).slice(0, 80)), 2000);

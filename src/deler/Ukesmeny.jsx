@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase, rpc, spørClaude } from '../supabase.js';
-import { grupper, gjettAvdeling } from '../format.js';
+import { gjettAvdeling } from '../format.js';
 import { fraClaude } from '../oppskrift.js';
 import Ikon from './Ikon.jsx';
 
@@ -25,8 +25,6 @@ export function dagSomOppskrift(d) {
 // Ukesmeny torsdag–onsdag. Lages automatisk onsdag ettermiddag, eller her med et trykk.
 export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
   const [meny, setMeny] = useState(undefined);
-  const lagerTekst = useMemo(() => grupper(lager).filter((p) => p.sted !== 'husholdning')
-    .map((p) => ({ navn: p.navn, kategori: p.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet })), [lager]);
   const [lager2, setLager2] = useState(false); // lager ny meny
   const [bytter, setBytter] = useState(null);
   const [legger, setLegger] = useState(false);
@@ -38,7 +36,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
     if ((d.ingredienser || []).length) { onVis(dagSomOppskrift(d)); return; }
     setHenter(n);
     try {
-      const r = await spørClaude({ modus: 'dag_oppskrift', dag: { dato: d.dato, antall: d.antall, type: d.type, rett: d.rett, hvorfor: d.hvorfor }, lager: lagerTekst });
+      const r = await spørClaude({ modus: 'dag_oppskrift', dag: { dato: d.dato, antall: d.antall, type: d.type, rett: d.rett, hvorfor: d.hvorfor } });
       const ny = { ...d, ingredienser: r.ingredienser || [], fremgangsmate: r.fremgangsmate || [], porsjoner: r.porsjoner || d.antall, tid_min: r.tid_min || d.tid_min };
       await lagre({ dager: meny.dager.map((x, k) => (k === n ? ny : x)) });
       onVis(dagSomOppskrift(ny));
@@ -72,7 +70,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
     try {
       const ny = await spørClaude({
         modus: 'bytt_dag', dag: { dato: d.dato, antall: d.antall, type: d.type },
-        unngå: meny.dager.map((x) => x.rett).filter(Boolean), lager: lagerTekst,
+        unngå: meny.dager.map((x) => x.rett).filter(Boolean),
       });
       await lagre({ dager: meny.dager.map((x, k) => (k === n ? { ...x, ingredienser: [], fremgangsmate: [], porsjoner: d.antall, ...ny, dato: d.dato, type: d.type, antall: d.antall } : x)) });
     } catch (e) { vis(`Fikk ikke byttet: ${e.message}`); }
