@@ -22,6 +22,24 @@ function KurvFoto({ onFil, laster, etikett, stor }) {
 
 const KILDE = { forslag: 'Forslag', fast: 'Fast', manuell: 'Lagt til', oppskrift: 'Oppskrift' };
 
+// Lagervarer som kan være samme vare: ordstammer som går igjen i navnet («Sitron» ↔ «Sitroner», «Melk» ↔ «Lettmelk»).
+// Claude avgjør til slutt om det faktisk er samme vare.
+const norm = (t) => t.toLowerCase().replace(/ø/g, 'o').replace(/[åä]/g, 'a').replace(/æ/g, 'ae').replace(/ö/g, 'o');
+const ord = (t) => norm(t).split(/[^a-zé]+/).filter((w) => w.length >= 3)
+  .map((w) => (w.length > 4 ? w.replace(/(ene|er|ar|en|e|r)$/, '') : w));
+// Samme ordslutt på minst fem bokstaver: «Seterrømme» ↔ «Lettrømme».
+const haler = (t) => norm(t).split(/[^a-zé]+/).filter((w) => w.length >= 6).map((w) => w.slice(-5));
+function muligeILager(navn, grupperte) {
+  const mine = ord(navn);
+  const n = norm(navn);
+  const mineHaler = haler(navn);
+  return grupperte.filter((g) => {
+    const l = norm(g.navn);
+    return mine.some((w) => l.includes(w)) || ord(g.navn).some((w) => w.length >= 4 && n.includes(w))
+      || haler(g.navn).some((h) => mineHaler.includes(h));
+  }).slice(0, 12);
+}
+
 export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
   const [varer, setVarer] = useState(null);
   const [lager, setLager] = useState([]);
@@ -66,10 +84,20 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     const grupperte = grupper(lager).filter((p) => Number(p.andel) >= 0.15 || (p.antall || 1) > 1);
     if (!kandidater.length || !grupperte.length) { setILager({}); return undefined; }
     let aktiv = true;
-    const t = setTimeout(() => {
-      matchMotLager(kandidater.map((v) => ({ navn: v.navn })), grupperte, spørClaude)
-        .then((treff) => aktiv && setILager(Object.fromEntries(kandidater.map((v, n) => [v.id, treff[n]]).filter(([, g]) => g))))
-        .catch(() => {});
+    const t = setTimeout(async () => {
+      // Bare varer med en mulig kandidat i lageret sjekkes, og bare mot de kandidatene, 20 varer om gangen.
+      const medKandidat = kandidater.map((v) => ({ v, mulige: muligeILager(v.navn, grupperte) })).filter((x) => x.mulige.length);
+      const funnet = {};
+      for (let i = 0; i < medKandidat.length && aktiv; i += 20) {
+        const bit = medKandidat.slice(i, i + 20);
+        const lagerBit = [...new Map(bit.flatMap((x) => x.mulige).map((g) => [g.id, g])).values()];
+        try {
+          const treff = await matchMotLager(bit.map((x) => ({ navn: x.v.navn })), lagerBit, spørClaude);
+          bit.forEach((x, n) => { if (treff[n]) funnet[x.v.id] = treff[n]; });
+          if (aktiv) setILager({ ...funnet });
+        } catch { /* prøv neste bit */ }
+      }
+      if (aktiv) setILager({ ...funnet });
     }, 800);
     return () => { aktiv = false; clearTimeout(t); };
   }, [varer, lager]);
