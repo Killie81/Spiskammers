@@ -593,7 +593,7 @@ Deno.serve(async (req) => {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: input.modus === "middag" || input.modus === "liste" ? 6000 : input.modus === "kvittering" || input.modus === "oppskrift" ? 4000 : 1200,
+        max_tokens: input.modus === "middag" || input.modus === "liste" ? 6000 : input.modus === "kvittering" || input.modus === "oppskrift" ? 4000 : input.modus === "match" ? 3000 : 1200,
         messages: [{ role: "user", content: [...(kilde ? [kilde] : []), { type: "text", text: prompt }] }],
       }),
     });
