@@ -16,7 +16,7 @@ const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
 
 type Kandidat = { id: string; navn: string; merke?: string | null; ean?: string | null; sted: string; andel: number; holdbarhet?: string | null };
 
-const STEDER = "fryser, kjoleskap, bod, skap, skuffe, husholdning (vaskemiddel, poser, folie, tørkerull o.l.)";
+const STEDER = "fryser, kjoleskap, kjoleskap_kjeller (ekstra kjøleskap i kjelleren rundt jul), bod, skap, skuffe, husholdning (vaskemiddel, poser, folie, tørkerull o.l.)";
 const KATEGORIER = "drikke, meieri, kjott, fisk, frukt_gront, brod_bakst, torrvarer, hermetikk, frossen, palegg, sotsaker (sjokolade, godteri, chips, kjeks o.l.), hjemmelaget, annet";
 
 function idag() {
@@ -333,7 +333,7 @@ function lagerTekst(lager: LagerRad[]) {
   return `FRYSER (bruk dette – middagsråvarer og ferdigretter dere allerede har):
 ${linjer("fryser") || "(tomt)"}
 KJØLESKAP:
-${linjer("kjoleskap") || "(tomt)"}
+${[linjer("kjoleskap"), linjer("kjoleskap_kjeller")].filter(Boolean).join("\n") || "(tomt)"}
 Tørrvarer, hermetikk og krydder (bod/skap/skuffe): ${[navn("bod"), navn("skap"), navn("skuffe")].filter(Boolean).join(", ") || "(tomt)"}`;
 }
 
@@ -486,11 +486,35 @@ async function sendVarsel(admin: any, husstandId: string, varsel: { tittel: stri
 }
 
 // Kjøres hver hele time fra databasen. Dagen før handledag kl. 15: lag ukesmeny og send påminnelser.
+// Onsdagen nærmest 12. januar: da skal det midlertidige kjøleskapet i kjelleren tømmes.
+function kjellerFrist(iso: string) {
+  const år = Number(iso.slice(5, 7)) === 12 ? Number(iso.slice(0, 4)) + 1 : Number(iso.slice(0, 4));
+  const jan12 = `${år}-01-12`;
+  let diff = 3 - ukedagFor(jan12);
+  if (diff > 3) diff -= 7;
+  if (diff < -3) diff += 7;
+  return plussDager(jan12, diff);
+}
+
 async function onsdagsjobb(admin: any, key: string) {
   const nå = norskTid();
   const { data: husstander } = await admin.from("husstand").select("id, handledag, middag_antall");
   const logg: string[] = [];
   for (const h of husstander ?? []) {
+    if (nå.dato === kjellerFrist(nå.dato) && nå.time >= 15) {
+      const { data: sendt } = await admin.from("varsel_logg").select("type").eq("husstand_id", h.id).eq("type", "kjeller").eq("dato", nå.dato);
+      if (!sendt?.length) {
+        await admin.from("varsel_logg").insert({ husstand_id: h.id, type: "kjeller", dato: nå.dato });
+        const { count } = await admin.from("pakning").select("id", { count: "exact", head: true })
+          .eq("husstand_id", h.id).eq("status", "aktiv").eq("sted", "kjoleskap_kjeller");
+        await sendVarsel(admin, h.id, {
+          tittel: "Tøm kjøleskapet i kjelleren",
+          tekst: count ? `${count} ${count === 1 ? "vare står" : "varer står"} der fortsatt. Flytt dem til kjøleskapet i appen.` : "Det står ingenting der lenger – kjøleskapet kan tas ned.",
+          fane: "lager",
+        });
+        logg.push(`${h.id}: kjeller=${count ?? 0}`);
+      }
+    }
     const dagFør = (h.handledag ?? 4) === 1 ? 7 : (h.handledag ?? 4) - 1;
     if (nå.isodow !== dagFør || nå.time < 15) continue;
     const { data: gjort } = await admin.from("varsel_logg").select("type").eq("husstand_id", h.id).eq("type", "onsdag").eq("dato", nå.dato);

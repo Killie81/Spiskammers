@@ -1,10 +1,10 @@
 import Ikon from './Ikon.jsx';
-import { STEDER } from '../format.js';
+import { synligeSteder } from '../format.js';
 
 // Store ikonknapper for lagringsstedene. Brukes til filter i Lager, valg ved innlegging og snarveier på startskjermen.
 // tall: { kjoleskap: 4, … } viser antall under navnet. medAlle legger til «Alle» først.
 export default function StedVelger({ valgt, onVelg, tall, medAlle = false, klasse = '' }) {
-  const valg = [...(medAlle ? [['alle', 'Alle']] : []), ...STEDER];
+  const valg = [...(medAlle ? [['alle', 'Alle']] : []), ...synligeSteder(tall || {}, valgt)];
   return (
     <div className={`stedvelger n${valg.length} ${klasse}`} role="group" aria-label="Lagringssted">
       {valg.map(([id, navn]) => (

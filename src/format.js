@@ -1,11 +1,27 @@
 export const STEDER = [
   ['kjoleskap', 'Kjøleskap'],
+  ['kjoleskap_kjeller', 'Kjøleskap, kjeller'],
   ['fryser', 'Fryser'],
   ['bod', 'Bod'],
   ['skap', 'Skap'],
   ['skuffe', 'Skuffe'],
   ['husholdning', 'Husholdning'],
 ];
+// «Kjøleskap, kjeller» er midlertidig rundt jul: synlig fra 1. desember til onsdagen nærmest 12. januar,
+// og ellers bare så lenge det står noe der.
+export function kjellerFrist(nå = new Date()) {
+  const år = nå.getMonth() === 11 ? nå.getFullYear() + 1 : nå.getFullYear();
+  const d = new Date(år, 0, 12);
+  let diff = 3 - d.getDay();
+  if (diff > 3) diff -= 7;
+  if (diff < -3) diff += 7;
+  d.setDate(d.getDate() + diff);
+  return d.toLocaleDateString('sv-SE');
+}
+export const kjellerAktiv = (nå = new Date()) => nå.getMonth() === 11 || (nå.getMonth() === 0 && nå.toLocaleDateString('sv-SE') <= kjellerFrist(nå));
+export const synligeSteder = (antall = {}, valgt = null) => STEDER.filter(([id]) => id !== 'kjoleskap_kjeller'
+  || kjellerAktiv() || (antall[id] || 0) > 0 || valgt === id);
+
 export const stedNavn = (s) => (STEDER.find(([v]) => v === s) || [s, s || '–'])[1];
 
 export const nf = (x, d = 1) => Number(x).toLocaleString('nb-NO', { maximumFractionDigits: d, minimumFractionDigits: 0 });
