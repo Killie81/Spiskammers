@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase, rpc, spørClaude, lastOppBilde } from '../supabase.js';
 import { krympBilde, tilBase64 } from '../bilde.js';
-import { STEDER, kr, leggTilDager, idag, gjettStykkvis } from '../format.js';
+import { synligeSteder, kr, leggTilDager, idag, gjettStykkvis } from '../format.js';
 import Fotoknapp from '../deler/Fotoknapp.jsx';
 import Ikon from '../deler/Ikon.jsx';
 import { hentKurv, leggKurvILager, kurvTekst } from '../kurv.js';
@@ -129,7 +129,7 @@ export default function Kvittering({ husstand, vis, gåTil }) {
       <input value={l.vare || ''} aria-label="Vare" onChange={(e) => endre(i, 'vare', e.target.value)} />
       <input type="number" min="1" max="99" value={l.antall} aria-label="Antall" onChange={(e) => endre(i, 'antall', Math.max(1, parseInt(e.target.value, 10) || 1))} />
       <select value={l.lagringssted || 'skap'} aria-label="Lagringssted" onChange={(e) => endre(i, 'lagringssted', e.target.value)}>
-        {STEDER.map(([id, navn]) => <option key={id} value={id}>{navn}</option>)}
+        {synligeSteder().map(([id, navn]) => <option key={id} value={id}>{navn}</option>)}
       </select>
       <span className="pris">{kr(l.pris)}</span>
       {l.kurv && <span className="rå kurvinfo"><Ikon navn="kamera" størrelse={13} /> Fra handlevogna: {kurvTekst(l.kurv)}</span>}

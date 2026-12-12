@@ -37,7 +37,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
   // Første gang en pakning åpnes, får den ny holdbarhet (f.eks. leverpostei 4 dager, tacosaus 7).
   // Ukjent: 14 dager. Er datoen på pakningen tidligere, beholdes den.
   const åpnes = !pakning.apnet && !pakning.stykkvis && pakning.sted !== 'husholdning' && pakning.sted !== 'fryser'
-    && (pakning.apnet_dager != null || ['kjoleskap'].includes(pakning.sted) || ['palegg', 'meieri', 'hermetikk'].includes(pakning.kategori));
+    && (pakning.apnet_dager != null || ['kjoleskap', 'kjoleskap_kjeller'].includes(pakning.sted) || ['palegg', 'meieri', 'hermetikk'].includes(pakning.kategori));
   const [åpnetDato, setÅpnetDato] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() + (pakning.apnet_dager ?? 14));
     const forslag = d.toLocaleDateString('sv-SE');

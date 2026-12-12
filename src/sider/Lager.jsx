@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase, hentLager, rpc } from '../supabase.js';
-import { stedNavn, prosent, fristDager, grupper, sorterLager, TYPER, typeNavn } from '../format.js';
+import { stedNavn, prosent, fristDager, grupper, sorterLager, TYPER, typeNavn, kjellerFrist } from '../format.js';
 import { Restbar, Holdbar } from '../deler/Rest.jsx';
 import UttakBekreft from '../deler/UttakBekreft.jsx';
 import ProsentVelger from '../deler/ProsentVelger.jsx';
@@ -53,8 +53,31 @@ export default function Lager({ husstand, vis, startSted = 'alle' }) {
     } catch (e) { vis(`Kunne ikke flytte: ${e.message}`); }
   }
 
+  // Kjøleskapet i kjelleren er midlertidig: fra onsdagen nærmest 12. januar skal det tømmes.
+  const iKjeller = (lager || []).filter((p) => p.sted === 'kjoleskap_kjeller');
+  const nå = new Date();
+  const tømKjeller = iKjeller.length > 0 && nå.getMonth() === 0 && nå.toLocaleDateString('sv-SE') >= kjellerFrist(nå);
+  async function flyttKjeller() {
+    try {
+      for (const p of iKjeller) await rpc('flytt_pakning', { p_pakning: p.id, p_sted: 'kjoleskap' });
+      vis(`${iKjeller.length} ${iKjeller.length === 1 ? 'vare' : 'varer'} flyttet til Kjøleskap`);
+      last();
+    } catch (e) { vis(`Kunne ikke flytte: ${e.message}`); }
+  }
+
   return (
     <section className="lager">
+      {tømKjeller && (
+        <div className="kort kjellervarsel">
+          <h3>Tøm kjøleskapet i kjelleren</h3>
+          <p className="dempet">Det midlertidige kjøleskapet skal tas ned etter jul. Dette står der fortsatt:</p>
+          <ul>{grupper(iKjeller).map((p) => <li key={p.id}>{p.antall > 1 ? `${p.antall} × ` : ''}{p.navn}</li>)}</ul>
+          <div className="valg">
+            <button type="button" className="primær" onClick={flyttKjeller}>Flytt alt til Kjøleskap</button>
+            <button type="button" className="lenke" onClick={() => setSted('kjoleskap_kjeller')}>Vis varene</button>
+          </div>
+        </div>
+      )}
       {snart.length > 0 && (
         <div className="banner">
           <Ikon navn="klokke" størrelse={22} />

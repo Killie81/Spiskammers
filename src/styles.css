@@ -19,6 +19,7 @@
   --skygge: 0 1px 2px rgba(28, 35, 33, .04), 0 4px 16px rgba(28, 35, 33, .05);
   --r: 18px;
   --kjoleskap: #4f7d8c;
+  --kjeller: #3f6b62;
   --fryser: #6f8fb8;
   --bod: #9a7b55;
   --skap: #6c7f57;
@@ -104,7 +105,7 @@ input, select { min-height: 52px; padding: 10px 14px; font-size: 17px; font-weig
 .advarsel { border-color: color-mix(in srgb, var(--lyng) 40%, var(--line)); margin-bottom: 18px; }
 .sted-merke { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; flex: none;
   color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
-.sted-kjoleskap { --c: var(--kjoleskap); } .sted-fryser { --c: var(--fryser); } .sted-bod { --c: var(--bod); } .sted-skap { --c: var(--skap); } .sted-skuffe { --c: var(--skuffe); } .sted-husholdning { --c: var(--husholdning); }
+.sted-kjoleskap { --c: var(--kjoleskap); } .sted-kjoleskap_kjeller { --c: var(--kjeller); } .sted-fryser { --c: var(--fryser); } .sted-bod { --c: var(--bod); } .sted-skap { --c: var(--skap); } .sted-skuffe { --c: var(--skuffe); } .sted-husholdning { --c: var(--husholdning); }
 .frist { display: inline-block; white-space: nowrap; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
 .frist-ok { color: var(--fjord); background: var(--fjord-svak); }
 .frist-snart { color: var(--rav); background: var(--rav-svak); }
@@ -561,3 +562,14 @@ p.liten { font-size: 13px; }
 .planlegger input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; accent-color: var(--fjord); }
 .planlegger small { color: var(--soft); }
 .planlegger .teller.liten b { display: inline-flex; align-items: center; gap: 3px; min-width: 42px; justify-content: center; }
+
+.stedvelger.n8 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+@media (max-width: 600px) {
+  .stedvelger.n8 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .stedvelger.n8 .stedknapp { min-height: 58px; padding: 6px 2px; gap: 2px; border-radius: 12px; }
+  .stedvelger.n8 .stedknapp-ikon { width: 28px; height: 28px; border-radius: 9px; }
+  .stedvelger.n8 .stedknapp-ikon .ikon { width: 17px; height: 17px; }
+  .stedvelger.n8 .stedknapp-navn { font-size: 11px; line-height: 1.15; text-align: center; }
+  .stedvelger.n8 .stedknapp-tall { font-size: 11px; }
+}
+.kjellervarsel ul { margin: 8px 0; padding-left: 18px; }
