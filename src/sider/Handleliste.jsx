@@ -4,7 +4,7 @@ import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteH
 import Ikon from '../deler/Ikon.jsx';
 import ListeImport from '../deler/ListeImport.jsx';
 import ForbruksSjekk from '../deler/ForbruksSjekk.jsx';
-import ListeKontroll, { finnDobbelte } from '../deler/ListeKontroll.jsx';
+import ListeKontroll, { finnDobbelte, erLike } from '../deler/ListeKontroll.jsx';
 import { matchMotLager, avvis } from '../oppskrift.js';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
@@ -206,7 +206,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     // Under 15 % igjen regnes som brukt opp, og gir ikke «dere har allerede».
     const iLagret = muligeILager(navn, grupper(lager).filter((p) => Number(p.andel) >= 0.15 || (p.antall || 1) > 1));
     // Samme eller lignende vare som allerede står på listen (ikke krysset av).
-    const påListen = muligeILager(navn, varer.filter((v) => !v.avkrysset));
+    const påListen = varer.filter((v) => !v.avkrysset && erLike(v.navn, navn));
     if (iLagret.length || påListen.length) {
       setHarVi({ lager: iLagret, liste: påListen, antall: Object.fromEntries(påListen.map((v) => [v.id, v.antall + nyAntall])) });
       return;
