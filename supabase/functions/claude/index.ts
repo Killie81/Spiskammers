@@ -263,6 +263,17 @@ function norskTid(d = new Date()) {
 const plussDager = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const ukedagFor = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; };
 
+// Gjør en feil fra Claude om til en forståelig melding. Svaret fra Anthropic inneholder aldri nøkkelen.
+async function claudeFeil(svar: Response): Promise<string> {
+  let melding = "";
+  try { melding = String((await svar.json())?.error?.message ?? ""); } catch { /* tomt svar */ }
+  if (/credit balance/i.test(melding)) return "Claude-kontoen er tom for kreditt. Fyll på under Billing i Claude Console.";
+  if (svar.status === 401) return "API-nøkkelen til Claude er ugyldig eller slettet.";
+  if (svar.status === 429) return "For mange forespørsler til Claude akkurat nå. Prøv igjen om et minutt.";
+  if (svar.status === 529 || /overloaded/i.test(melding)) return "Claude er overbelastet akkurat nå. Prøv igjen om litt.";
+  return `Claude svarte ${svar.status}${melding ? `: ${melding.slice(0, 160)}` : ""}`;
+}
+
 // Spør Claude og få JSON tilbake. Kaster en feil uten å røpe nøkkelen.
 async function claudeJson(key: string, tekst: string, maxTokens: number) {
   let svar: Response;
@@ -273,7 +284,7 @@ async function claudeJson(key: string, tekst: string, maxTokens: number) {
       body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, messages: [{ role: "user", content: [{ type: "text", text: tekst }] }] }),
     });
   } catch { throw new Error("Fikk ikke kontakt med Claude"); }
-  if (!svar.ok) throw new Error(`Claude svarte ${svar.status}`);
+  if (!svar.ok) throw new Error(await claudeFeil(svar));
   const data = await svar.json();
   if (data.stop_reason === "max_tokens") throw new Error("Svaret fra Claude ble for langt");
   const t: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
@@ -605,8 +616,9 @@ Deno.serve(async (req) => {
   }
 
   if (!svar.ok) {
-    const t = await svar.text();
-    return json({ feil: `Claude svarte ${svar.status}`, detalj: t.slice(0, 500) }, 502);
+    const feil = await claudeFeil(svar);
+    console.error(`${input?.modus}: ${feil}`);
+    return json({ feil }, 502);
   }
   const data = await svar.json();
   const tekst: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
