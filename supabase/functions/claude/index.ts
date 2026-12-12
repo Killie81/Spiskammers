@@ -672,7 +672,7 @@ Deno.serve(async (req) => {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: input.modus === "middag" || input.modus === "liste" ? 6000 : input.modus === "kvittering" || input.modus === "oppskrift" ? 4000 : input.modus === "match" ? 3000 : 1200,
+        max_tokens: input.modus === "middag" || input.modus === "liste" ? 6000 : input.modus === "kvittering" ? 16000 : input.modus === "oppskrift" ? 4000 : input.modus === "match" ? 3000 : 1200,
         messages: [{ role: "user", content: [...(kilde ? [kilde] : []), { type: "text", text: prompt }] }],
       }),
     });
@@ -687,6 +687,10 @@ Deno.serve(async (req) => {
     return json({ feil }, 502);
   }
   const data = await svar.json();
+  if (data.stop_reason === "max_tokens") {
+    console.error(`${input?.modus}: svaret ble for langt`);
+    return json({ feil: "Svaret fra Claude ble for langt. Prøv å ta kvitteringen i to deler." }, 502);
+  }
   const tekst: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   const m = tekst.match(/\{[\s\S]*\}/);
   if (!m) return json({ feil: "Svaret var ikke JSON", detalj: tekst.slice(0, 300) }, 502);
