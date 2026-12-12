@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase, rpc, spørClaude } from '../supabase.js';
-import { grupper, gjettAvdeling } from '../format.js';
+import { gjettAvdeling } from '../format.js';
 import { fraClaude } from '../oppskrift.js';
 import Ikon from './Ikon.jsx';
 
@@ -22,11 +22,65 @@ export function dagSomOppskrift(d) {
   };
 }
 
-// Ukesmeny torsdag–onsdag. Lages automatisk onsdag ettermiddag, eller her med et trykk.
-export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
+// Neste handledag og uka etter: [{ dato, ukedag }] fra i morgen og frem.
+function nesteUke(handledag = 4) {
+  const d = new Date(); d.setDate(d.getDate() + 1);
+  while ((d.getDay() || 7) !== handledag) d.setDate(d.getDate() + 1);
+  return Array.from({ length: 7 }, (_, i) => {
+    const x = new Date(d); x.setDate(d.getDate() + i);
+    return { dato: x.toLocaleDateString('sv-SE'), ukedag: x.getDay() || 7 };
+  });
+}
+
+// Middagshjelp: familien velger hvilke dager de vil ha forslag til og hvor mange som spiser.
+// Claude lager bare de dagene, så det blir billigere og ingen meny lages uten at noen trenger den.
+function Planlegger({ husstand, onLag, onAvbryt, lager2 }) {
+  const uke = nesteUke(husstand.handledag ?? 4);
+  const std = (d) => Number(husstand.middag_antall?.[String(d)] ?? (d >= 4 ? 4 : 3));
+  const [valg, setValg] = useState(() => Object.fromEntries(uke.map((u) => [u.dato, { med: false, antall: std(u.ukedag) }])));
+  const [ønske, setØnske] = useState('');
+  const valgte = uke.filter((u) => valg[u.dato].med);
+  const sett = (dato, felt) => setValg((v) => ({ ...v, [dato]: { ...v[dato], ...felt } }));
+  return (
+    <div className="kort ukesmeny">
+      <h2>Middagshjelp neste uke</h2>
+      <p className="dempet">Velg dagene dere vil ha forslag til, og hvor mange som spiser. Claude bruker det dere har hjemme, fryseren først.</p>
+      <ul className="planlegger">
+        {uke.map((u) => (
+          <li key={u.dato} className={valg[u.dato].med ? 'på' : ''}>
+            <label>
+              <input type="checkbox" checked={valg[u.dato].med} onChange={() => sett(u.dato, { med: !valg[u.dato].med })} />
+              <span>{new Date(`${u.dato}T12:00:00`).toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short' })}
+                {u.ukedag === 4 && <small> · ferdigmat</small>}{u.ukedag === 7 && <small> · prepdag</small>}</span>
+            </label>
+            {valg[u.dato].med && (
+              <div className="teller liten">
+                <button type="button" aria-label="Færre" disabled={valg[u.dato].antall <= 1} onClick={() => sett(u.dato, { antall: valg[u.dato].antall - 1 })}>−</button>
+                <b><Ikon navn="person" størrelse={14} />{valg[u.dato].antall}</b>
+                <button type="button" aria-label="Flere" onClick={() => sett(u.dato, { antall: valg[u.dato].antall + 1 })}>+</button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <label>Ønsker (valgfritt)
+        <input value={ønske} onChange={(e) => setØnske(e.target.value)} placeholder="F.eks. fisk på fredag, noe raskt mandag" />
+      </label>
+      <div className="valg">
+        <button type="button" className="primær" disabled={!valgte.length || lager2}
+          onClick={() => onLag(valgte.map((u) => ({ dato: u.dato, antall: valg[u.dato].antall })), ønske.trim())}>
+          {lager2 ? <><span className="spinn" /> Lager forslag …</> : `Lag forslag${valgte.length ? ` (${valgte.length} ${valgte.length === 1 ? 'dag' : 'dager'})` : ''}`}
+        </button>
+        {onAvbryt && <button type="button" className="lenke" onClick={onAvbryt}>Avbryt</button>}
+      </div>
+    </div>
+  );
+}
+
+// Ukesmeny for dagene familien ba om hjelp til.
+export default function Ukesmeny({ husstand, vis, onVis, gåTil }) {
+  const [planlegg, setPlanlegg] = useState(false);
   const [meny, setMeny] = useState(undefined);
-  const lagerTekst = useMemo(() => grupper(lager).filter((p) => p.sted !== 'husholdning')
-    .map((p) => ({ navn: p.navn, kategori: p.kategori, sted: p.sted, andel: Number(p.andel), holdbarhet: p.holdbarhet })), [lager]);
   const [lager2, setLager2] = useState(false); // lager ny meny
   const [bytter, setBytter] = useState(null);
   const [legger, setLegger] = useState(false);
@@ -38,7 +92,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
     if ((d.ingredienser || []).length) { onVis(dagSomOppskrift(d)); return; }
     setHenter(n);
     try {
-      const r = await spørClaude({ modus: 'dag_oppskrift', dag: { dato: d.dato, antall: d.antall, type: d.type, rett: d.rett, hvorfor: d.hvorfor }, lager: lagerTekst });
+      const r = await spørClaude({ modus: 'dag_oppskrift', dag: { dato: d.dato, antall: d.antall, type: d.type, rett: d.rett, hvorfor: d.hvorfor } });
       const ny = { ...d, ingredienser: r.ingredienser || [], fremgangsmate: r.fremgangsmate || [], porsjoner: r.porsjoner || d.antall, tid_min: r.tid_min || d.tid_min };
       await lagre({ dager: meny.dager.map((x, k) => (k === n ? ny : x)) });
       onVis(dagSomOppskrift(ny));
@@ -59,10 +113,10 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
     setMeny(data);
   }
 
-  async function lagNy() {
+  async function lagNy(dager, ønske) {
     setLager2(true);
-    try { setMeny(await spørClaude({ modus: 'ukesmeny' })); }
-    catch (e) { vis(`Fikk ikke laget ukesmeny: ${e.message}`); }
+    try { setMeny(await spørClaude({ modus: 'ukesmeny', dager, ønske })); setPlanlegg(false); }
+    catch (e) { vis(`Fikk ikke laget forslag: ${e.message}`); }
     setLager2(false);
   }
 
@@ -72,7 +126,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
     try {
       const ny = await spørClaude({
         modus: 'bytt_dag', dag: { dato: d.dato, antall: d.antall, type: d.type },
-        unngå: meny.dager.map((x) => x.rett).filter(Boolean), lager: lagerTekst,
+        unngå: meny.dager.map((x) => x.rett).filter(Boolean),
       });
       await lagre({ dager: meny.dager.map((x, k) => (k === n ? { ...x, ingredienser: [], fremgangsmate: [], porsjoner: d.antall, ...ny, dato: d.dato, type: d.type, antall: d.antall } : x)) });
     } catch (e) { vis(`Fikk ikke byttet: ${e.message}`); }
@@ -109,16 +163,10 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
 
   if (meny === undefined) return null;
 
-  if (!meny) {
-    return (
-      <div className="kort ukesmeny">
-        <h2>Ukesmeny</h2>
-        <p className="dempet">Middager fra handledagen og en uke frem: sunt, fisk minst to ganger, mest mulig fra bunnen og fra det dere har hjemme. Lages automatisk dagen før handledagen.</p>
-        <button type="button" className="primær stor" disabled={lager2} onClick={lagNy}>
-          {lager2 ? <><span className="spinn" /> Planlegger uka …</> : 'Lag ukesmeny nå'}
-        </button>
-      </div>
-    );
+  // Ingen meny for kommende uke (eller familien vil lage ny): vis planleggeren.
+  const nesteFra = nesteUke(husstand.handledag ?? 4)[0].dato;
+  if (!meny || planlegg || (meny.fra < nesteFra && meny.dager.every((d) => d.dato < idagIso()))) {
+    return <Planlegger husstand={husstand} lager2={lager2} onLag={lagNy} onAvbryt={meny && planlegg ? () => setPlanlegg(false) : null} />;
   }
 
   const fisk = meny.dager.filter((d) => d.fisk).length;
@@ -126,7 +174,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
   return (
     <div className="kort ukesmeny">
       <div className="ukesmeny-hode">
-        <h2>Ukesmeny</h2>
+        <h2>Middagsplan</h2>
         <span className={`merkelapp${meny.status === 'godkjent' ? ' ok' : ''}`}>{meny.status === 'godkjent' ? 'Godkjent' : 'Forslag'}</span>
       </div>
       <p className="dempet">{fisk} fiskemiddager · {meny.dager.reduce((a, d) => a + (d.antall || 0), 0)} porsjoner i alt</p>
@@ -167,7 +215,7 @@ export default function Ukesmeny({ lager, vis, onVis, gåTil }) {
         {meny.status !== 'godkjent'
           ? <button type="button" className="primær" disabled={legger} onClick={godkjenn}>{legger ? 'Legger på …' : 'Godkjenn og legg det som mangler på listen'}</button>
           : <button type="button" onClick={() => gåTil('handle')}>Til handlelisten</button>}
-        <button type="button" className="lenke" disabled={lager2} onClick={lagNy}>{lager2 ? 'Lager ny …' : 'Lag ny meny'}</button>
+        <button type="button" className="lenke" onClick={() => setPlanlegg(true)}>Ny plan</button>
       </div>
     </div>
   );

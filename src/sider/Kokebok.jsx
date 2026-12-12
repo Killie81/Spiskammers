@@ -112,7 +112,6 @@ export default function Kokebok({ husstand, vis, gåTil }) {
 
   return (
     <section className="kolonne kokebok">
-      <Ukesmeny lager={lager} vis={vis} gåTil={gåTil} onVis={(o) => setVisning({ type: 'les', o })} />
       <div className="kort middagskort">
         <h2>Hva skal vi ha til middag?</h2>
         <p className="dempet">Claude ser i lageret og foreslår retter som bruker det dere har – det som går ut først, prioriteres.</p>
@@ -182,6 +181,7 @@ export default function Kokebok({ husstand, vis, gåTil }) {
       {!oppskrifter.length && (
         <p className="tomt">Kokeboka er tom. Legg inn en oppskrift med bilde, lenke eller tekst – eller lagre et middagsforslag.</p>
       )}
+      <Ukesmeny husstand={husstand} vis={vis} gåTil={gåTil} onVis={(o) => setVisning({ type: 'les', o })} />
     </section>
   );
 }
