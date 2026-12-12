@@ -200,11 +200,15 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     e.preventDefault();
     const navn = ny.trim();
     if (!navn) return;
-    const n = navn.toLowerCase();
+    if (harVi) { leggTil(navn); return; }
     // Under 15 % igjen regnes som brukt opp, og gir ikke «dere har allerede».
-    const treff = grupper(lager).filter((p) => (p.navn.toLowerCase().includes(n) || n.includes(p.navn.toLowerCase()))
-      && (Number(p.andel) >= 0.15 || (p.antall || 1) > 1));
-    if (treff.length && !harVi) { setHarVi(treff); return; }
+    const iLagret = muligeILager(navn, grupper(lager).filter((p) => Number(p.andel) >= 0.15 || (p.antall || 1) > 1));
+    // Samme eller lignende vare som allerede står på listen (ikke krysset av).
+    const påListen = muligeILager(navn, varer.filter((v) => !v.avkrysset));
+    if (iLagret.length || påListen.length) {
+      setHarVi({ lager: iLagret, liste: påListen, antall: Object.fromEntries(påListen.map((v) => [v.id, v.antall + nyAntall])) });
+      return;
+    }
     leggTil(navn);
   }
 
@@ -376,15 +380,51 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
         </div>
         <button type="submit" className="primær" aria-label="Legg til"><Ikon navn="inn" størrelse={22} /></button>
       </form>
-      {harVi && (
-        <div className="harvi">
-          <span><b>Dere har allerede:</b> {[...new Map(harVi.map((p) => [p.produkt_id, p])).values()].slice(0, 3).map((p) => `${p.navn} – ${beholdningTekst(lager, p.produkt_id)}`).join('; ')}</span>
-          <span className="valg">
-            <button type="button" onClick={() => leggTil(ny.trim())}>Legg til likevel</button>
-            <button type="button" className="lenke" onClick={() => { setHarVi(null); setNy(''); }}>Avbryt</button>
-          </span>
-        </div>
-      )}
+      {harVi && (() => {
+        const navn = ny.trim();
+        const sammeNavn = harVi.liste.some((v) => v.navn.toLowerCase() === navn.toLowerCase());
+        const ferdig = () => { setHarVi(null); setNy(''); setNyAntall(1); };
+        return (
+          <div className="harvi dobbel">
+            <b>«{navn}»</b>
+            {harVi.liste.length > 0 && (
+              <div>
+                <small>Står allerede på listen</small>
+                <ul>
+                  {harVi.liste.map((v) => (
+                    <li key={v.id}>
+                      <span>{v.navn} × {v.antall}</span>
+                      <span className="valg">
+                        <span className="teller liten">
+                          <button type="button" aria-label="Færre" disabled={harVi.antall[v.id] <= 1}
+                            onClick={() => setHarVi({ ...harVi, antall: { ...harVi.antall, [v.id]: harVi.antall[v.id] - 1 } })}>−</button>
+                          <b>{harVi.antall[v.id]}</b>
+                          <button type="button" aria-label="Flere"
+                            onClick={() => setHarVi({ ...harVi, antall: { ...harVi.antall, [v.id]: harVi.antall[v.id] + 1 } })}>+</button>
+                        </span>
+                        <button type="button" className="primær" onClick={async () => {
+                          await oppdater(v.id, { antall: harVi.antall[v.id] }); vis(`${v.navn}: ${harVi.antall[v.id]} på listen`); ferdig();
+                        }}>Sett antall</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {harVi.lager.length > 0 && (
+              <div>
+                <small>Hjemme</small>
+                <ul>{[...new Map(harVi.lager.map((p) => [p.produkt_id, p])).values()].slice(0, 4)
+                  .map((p) => <li key={p.produkt_id}>{p.navn} – {beholdningTekst(lager, p.produkt_id)}</li>)}</ul>
+              </div>
+            )}
+            <span className="valg">
+              {!sammeNavn && <button type="button" onClick={() => leggTil(navn)}>{harVi.liste.length ? 'Legg til som ny rad' : `Legg til ${nyAntall > 1 ? `${nyAntall} ` : ''}likevel`}</button>}
+              <button type="button" className="lenke" onClick={ferdig}>Avbryt</button>
+            </span>
+          </div>
+        );
+      })()}
 
       <label className={`impulsknapp${laster.ekstra ? ' laster' : ''}`}>
         <input type="file" accept="image/*" capture="environment" disabled={laster.ekstra}

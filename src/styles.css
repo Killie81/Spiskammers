@@ -573,3 +573,10 @@ p.liten { font-size: 13px; }
   .stedvelger.n8 .stedknapp-tall { font-size: 11px; }
 }
 .kjellervarsel ul { margin: 8px 0; padding-left: 18px; }
+.harvi.dobbel { display: grid; gap: 8px; }
+.harvi.dobbel small { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--soft); }
+.harvi.dobbel ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.harvi.dobbel li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.harvi.dobbel li .valg { display: inline-flex; gap: 8px; align-items: center; }
+.harvi.dobbel .teller.liten button { width: 40px; min-width: 40px; padding: 0; flex: none; }
+.harvi.dobbel .teller.liten { display: inline-flex; align-items: center; gap: 6px; }
