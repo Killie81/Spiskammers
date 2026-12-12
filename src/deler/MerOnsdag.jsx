@@ -28,7 +28,7 @@ export function Varsler({ husstand, vis }) {
   return (
     <div className="kort skjema">
       <h2>Varsler</h2>
-      <p className="dempet">Hver {dag} ettermiddag: «Sjekk handlelisten» (forbruksvarer det er lenge siden dere kjøpte) og «Ukesmenyen er klar». Slå på på hver telefon som skal ha varsler.</p>
+      <p className="dempet">Hver {dag} ettermiddag: «Sjekk handlelisten» (forbruksvarer det er lenge siden dere kjøpte) og «Trenger dere middagshjelp neste uke?». Slå på på hver telefon som skal ha varsler.</p>
       {erIos() && !erInstallert() ? (
         <p className="merknad">På iPhone må appen ligge på Hjem-skjermen: trykk Del-knappen i Safari, velg «Legg til på Hjem-skjerm», og åpne Spiskammers derfra. Slå så på varsler her.</p>
       ) : !støttes() ? (

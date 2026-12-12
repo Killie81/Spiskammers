@@ -365,7 +365,7 @@ Svar KUN med ett JSON-objekt: {"porsjoner": ${d.antall}, "tid_min": heltall,
  "fremgangsmate": [korte steg]}`;
 }
 
-function promptUkesmeny(dager: MenyDag[], lager: Parameters<typeof lagerTekst>[0], favoritter: string[], nylig: string[]) {
+function promptUkesmeny(dager: MenyDag[], lager: Parameters<typeof lagerTekst>[0], favoritter: string[], nylig: string[], ønske?: string) {
   return `Du lager ukesmeny (middager) for en norsk familie. Dagens dato er ${idag()}.
 Dagene:
 ${dager.map(dagTekst).join("\n")}
@@ -373,6 +373,9 @@ Regler:
 ${MENYREGLER}
 ${favoritter.length ? `Favorittretter: ${favoritter.join(", ")}.` : ""}
 ${nylig.length ? `Ikke gjenta disse fra de siste ukene: ${nylig.join(", ")}.` : ""}
+${ønske ? `Familiens ønske denne uka: ${ønske}` : ""}
+${dager.some((d) => d.type === "sondag") ? "" : "Søndag er ikke med, så det blir ingen søndagsprep: svar med tom prep-liste."}
+Fisk-regelen gjelder for hele uka: med færre dager, minst én fiskemiddag hvis det er tre dager eller flere.
 Dette har de hjemme:
 ${lagerTekst(lager)}
 Svar KUN med ett kompakt JSON-objekt (ingen forklaring utenfor JSON, ingen ingredienslister eller fremgangsmåte):
@@ -424,23 +427,27 @@ Svar KUN med ett JSON-objekt: {"varer": [{"id", "prosessering", "proteinrik", "f
 }
 
 // Data for menyen hentes fra databasen, slik at både appen og onsdagsjobben kan lage den.
-async function lagUkesmeny(db: any, h: { id: string; handledag?: number; middag_antall?: Record<string, number> }, key: string) {
+async function lagUkesmeny(db: any, h: { id: string; handledag?: number; middag_antall?: Record<string, number> }, key: string,
+  valgte?: { dato: string; antall: number }[], ønske?: string) {
   const nå = norskTid();
   const handledag = h.handledag ?? 4;
   // Menyen starter på neste handledag (i morgen når den lages onsdag).
   let fra = plussDager(nå.dato, 1);
   while (ukedagFor(fra) !== handledag) fra = plussDager(fra, 1);
-  const dager: MenyDag[] = Array.from({ length: 7 }, (_, i) => {
+  // Bare dagene familien har bedt om hjelp til (eller hele uka hvis ingen er valgt).
+  const alleDager: MenyDag[] = Array.from({ length: 7 }, (_, i) => {
     const dato = plussDager(fra, i); const d = ukedagFor(dato);
-    return { dato, antall: Number(h.middag_antall?.[String(d)] ?? 4), type: d === 4 ? "ferdig" : d === 7 ? "sondag" : "middag" };
+    const valgt = valgte?.find((v) => v.dato === dato);
+    return { dato, antall: Number(valgt?.antall ?? h.middag_antall?.[String(d)] ?? 4), type: d === 4 ? "ferdig" : d === 7 ? "sondag" : "middag" };
   });
+  const dager = valgte?.length ? alleDager.filter((d) => valgte.some((v) => v.dato === d.dato)) : alleDager;
   const [lager, { data: fav }, { data: gamle }] = await Promise.all([
     hentMenyLager(db, h.id),
     db.from("oppskrift").select("navn").eq("husstand_id", h.id).eq("favoritt", true).limit(40),
     db.from("ukesmeny").select("dager").eq("husstand_id", h.id).lt("fra", fra).order("fra", { ascending: false }).limit(2),
   ]);
   const nylig = (gamle ?? []).flatMap((m: any) => (m.dager ?? []).map((d: any) => d.rett)).filter(Boolean);
-  const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig), 9000);
+  const r = await claudeJson(key, promptUkesmeny(dager, lager, (fav ?? []).map((f: any) => f.navn), nylig, ønske), 2500 + 700 * dager.length);
   const ut = dager.map((d) => ({ ...d, ...((r.dager ?? []).find((x: any) => x.dato === d.dato) ?? {}), antall: d.antall }));
   const { data, error } = await db.from("ukesmeny")
     .upsert({ husstand_id: h.id, fra, dager: ut, prep: r.prep ?? [], status: "forslag", laget: new Date().toISOString() }, { onConflict: "husstand_id,fra" })
@@ -490,17 +497,16 @@ async function onsdagsjobb(admin: any, key: string) {
     if (gjort?.length) continue;
     // Merk først, så en treg kjøring ikke gir doble varsler.
     await admin.from("varsel_logg").insert({ husstand_id: h.id, type: "onsdag", dato: nå.dato });
-    let meny = false;
-    try { if (key) { await lagUkesmeny(admin, h, key); meny = true; } } catch (e) { logg.push(`meny: ${(e as Error).message}`); }
+    // Ingen meny lages automatisk (det kostet mye og ble lite brukt): familien velger dager selv.
     const { data: sjekk } = await admin.rpc("forbrukssjekk_for", { p_h: h.id });
     const n = (sjekk ?? []).length;
-    if (meny) await sendVarsel(admin, h.id, { tittel: "Ukesmenyen er klar", tekst: "Se gjennom middagene og legg det som mangler på handlelisten.", fane: "kokebok" });
+    await sendVarsel(admin, h.id, { tittel: "Trenger dere middagshjelp neste uke?", tekst: "Velg dagene og hvor mange som spiser, så lager Claude forslag.", fane: "kokebok" });
     await sendVarsel(admin, h.id, {
       tittel: "Sjekk handlelisten før i morgen",
       tekst: n ? `${n} forbruksvarer bør sjekkes: ${(sjekk ?? []).slice(0, 3).map((s: any) => s.navn).join(", ")}${n > 3 ? " …" : ""}` : "Er det noe som mangler på listen?",
       fane: "handle",
     });
-    logg.push(`${h.id}: meny=${meny}, forbruk=${n}`);
+    logg.push(`${h.id}: forbruk=${n}`);
   }
   return logg;
 }
@@ -588,7 +594,10 @@ Deno.serve(async (req) => {
         const n = await sendVarsel(admin(), h.id, { tittel: "Spiskammers", tekst: "Varsler virker på denne telefonen.", fane: "mer" });
         return json({ resultat: { sendt: n } });
       }
-      if (input.modus === "ukesmeny") return json({ resultat: await lagUkesmeny(db, h, key) });
+      if (input.modus === "ukesmeny") {
+        const valgte = Array.isArray(inn.dager) ? inn.dager.slice(0, 7).map((d: any) => ({ dato: String(d.dato), antall: Math.max(1, Math.min(12, Number(d.antall) || 4)) })) : undefined;
+        return json({ resultat: await lagUkesmeny(db, h, key, valgte, inn.ønske ? String(inn.ønske).slice(0, 200) : undefined) });
+      }
       if (input.modus === "bytt_dag") {
         const r = await claudeJson(key, promptByttDag(inn.dag, await hentMenyLager(db, h.id), (inn.unngå ?? []).slice(0, 30), inn.ønske ?? null), 3000);
         return json({ resultat: r });
