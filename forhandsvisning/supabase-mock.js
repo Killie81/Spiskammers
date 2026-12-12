@@ -23,6 +23,9 @@ const HL = [
   { id: 'h9', navn: 'Sitroner', antall: 2, avdeling: 'frukt_gront', kilde: 'oppskrift', begrunnelse: 'Ukesmeny: fre, man', avkrysset: false, status: 'aktiv' },
   { id: 'h10', navn: 'Sukker', antall: 1, avdeling: 'torrvarer', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
   { id: 'h11', navn: 'Lettmelk', antall: 2, avdeling: 'meieri', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
+  { id: 'h12', navn: 'Banan', antall: 2, avdeling: 'frukt_gront', kilde: 'manuell', begrunnelse: 'Julehandel', avkrysset: false, status: 'aktiv' },
+  { id: 'h13', navn: 'Bananer', antall: 5, avdeling: 'frukt_gront', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
+  { id: 'h14', navn: 'Sitron', antall: 1, avdeling: 'frukt_gront', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
   { id: 'h8', navn: 'Grandiosa', antall: 1, avdeling: 'frossen', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv', produkt: { prosessering: 'ultra', sunnere_alt: 'Hjemmelaget pizza med fullkornsbunn' } },
   { id: 'h7', navn: 'Tørkerull', antall: 1, avdeling: 'ikke_mat', kilde: 'manuell', begrunnelse: null, avkrysset: false, status: 'aktiv' },
 ];

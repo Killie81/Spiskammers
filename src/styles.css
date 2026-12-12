@@ -580,3 +580,14 @@ p.liten { font-size: 13px; }
 .harvi.dobbel li .valg { display: inline-flex; gap: 8px; align-items: center; }
 .harvi.dobbel .teller.liten button { width: 40px; min-width: 40px; padding: 0; flex: none; }
 .harvi.dobbel .teller.liten { display: inline-flex; align-items: center; gap: 6px; }
+.merke-tall { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--lyng); color: #fff; font-size: 12px; font-weight: 700; }
+.listekontroll ul { list-style: none; margin: 10px 0; padding: 0; display: grid; }
+.listekontroll li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.listekontroll li.ferdig { padding: 8px 0; }
+.listekontroll .kontroll-navn { display: grid; gap: 6px; }
+.listekontroll .kontroll-navn label { display: flex !important; align-items: center; gap: 10px; }
+.listekontroll .kontroll-navn input { width: 20px; height: 20px; min-height: 0; margin: 0; flex: none; accent-color: var(--fjord); }
+.listekontroll .kontroll-navn small { color: var(--soft); }
+.listekontroll .valg { align-items: center; }
+.listekontroll .teller.liten { display: inline-flex; align-items: center; gap: 6px; }
+.listekontroll .teller.liten button { width: 40px; min-width: 40px; padding: 0; flex: none; }

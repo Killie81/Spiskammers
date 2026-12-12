@@ -4,6 +4,7 @@ import { AVDELINGER, avdelingNavn, avdelingRekke, gjettAvdeling, grupper, nesteH
 import Ikon from '../deler/Ikon.jsx';
 import ListeImport from '../deler/ListeImport.jsx';
 import ForbruksSjekk from '../deler/ForbruksSjekk.jsx';
+import ListeKontroll, { finnDobbelte } from '../deler/ListeKontroll.jsx';
 import { matchMotLager, avvis } from '../oppskrift.js';
 import { hentKurv, fotograferTilKurv, fjernFraKurv, kurvTekst } from '../kurv.js';
 import { kr } from '../format.js';
@@ -45,6 +46,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
   const [lager, setLager] = useState([]);
   const [ny, setNy] = useState('');
   const [nyAntall, setNyAntall] = useState(1);
+  const [kontroll, setKontroll] = useState(false);
   const [harVi, setHarVi] = useState(null); // treff på lager før vi legger til
   const [åpen, setÅpen] = useState(null);   // rad med handlinger synlig
   const [tur, setTur] = useState(false);
@@ -235,6 +237,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     .map((v) => v.id).sort((a, b) => ((parseInt(a.slice(0, 6), 16) + uke * 7919) % 97) - ((parseInt(b.slice(0, 6), 16) + uke * 7919) % 97)).slice(0, 2);
   const visSunnere = (id) => uke % 2 === 0 && sunnereIder.includes(id);
 
+  const dobbelte = finnDobbelte(varer).length;
   const flagget = varer.filter((v) => v.kontroll === 'ikke_pa_kvittering');
   const vanlige = varer.filter((v) => v.kontroll !== 'ikke_pa_kvittering');
   const igjen = vanlige.filter((v) => !v.avkrysset).length;
@@ -309,6 +312,7 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
 
   return (
     <section className="handleliste">
+      {kontroll && <ListeKontroll varer={varer} vis={vis} onFerdig={() => { setKontroll(false); last(); }} />}
       <div className="handle-hode">
         <div>
           <p className="dato">Neste handel {neste} · {igjen} {igjen === 1 ? 'vare' : 'varer'}</p>
@@ -320,6 +324,9 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           </button>
           <button type="button" className="sekundær liten" onClick={() => setImporterer(true)}>
             <Ikon navn="kvittering" størrelse={18} /> Lim inn liste
+          </button>
+          <button type="button" className="sekundær liten" onClick={() => setKontroll(true)}>
+            <Ikon navn="sjekk" størrelse={18} /> Kontroller listen{dobbelte ? <span className="merke-tall">{dobbelte}</span> : null}
           </button>
         </div>
       </div>
