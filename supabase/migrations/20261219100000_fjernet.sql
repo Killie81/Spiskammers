@@ -1,4 +1,5 @@
 -- Handlelisten: fjernede varer kommer ikke tilbake før neste handledag, og hjemmelagde retter foreslås ikke.
+-- (Første versjon fjernet også vanlige varer uten pris; de ble lagt tilbake samme dag.)
 
 -- Når en vare ble fjernet fra listen.
 alter table handleliste_vare add column if not exists fjernet_tid timestamptz;
@@ -30,6 +31,17 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function siste_handletid(uuid) from public, anon, authenticated;
 
+-- Hjemmelaget rett: kategori «hjemmelaget», «hjemmelaget» i navnet, eller et rettnavn som «Lammelår med poteter og tomat»
+-- for en vare som aldri er kjøpt (ingen strekkode, pris eller kvittering).
+create or replace function er_hjemmelaget(p_produkt uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(pr.kategori, '') = 'hjemmelaget' or pr.navn ~* 'hjemme(laget|lagd|bakt)'
+      or (pr.navn ~* '\smed\s.+(\sog\s|,)' and pr.ean is null
+          and not exists (select 1 from pakning pk where pk.produkt_id = pr.id and (pk.pris > 0 or pk.kvittering_id is not null)))
+  from produkt pr where pr.id = p_produkt;
+$$;
+revoke execute on function er_hjemmelaget(uuid) from public, anon, authenticated;
+
 -- Listen lages på nytt.
 -- p_ny_uke = true (handledagen): gamle, ikke avkryssede forslag erstattes.
 -- p_ny_uke = false («Oppdater forslag»): bare det som mangler legges til; ingenting slettes, endringer beholdes.
@@ -53,17 +65,14 @@ begin
                     and v.fjernet_tid > fra and (v.produkt_id = pr.id or lower(v.navn) = lower(pr.navn)));
   get diagnostics m = row_count; n := n + m;
 
-  -- Forslag ut fra forbruket. Bare varer dere har kjøpt (strekkode, pris eller kvittering), ikke hjemmelagde retter,
+  -- Forslag ut fra forbruket. Ikke hjemmelagde retter,
   -- ikke varer merket «aldri foreslå», og ikke det som er fjernet siden forrige handledag.
   insert into handleliste_vare(husstand_id, produkt_id, navn, antall, avdeling, kilde, begrunnelse)
   select p_h, f.produkt_id, f.navn, f.antall, coalesce(f.kategori, 'annet'), 'forslag', f.begrunnelse
   from beregn_forslag(p_h) f
   join produkt pr on pr.id = f.produkt_id
   where not pr.aldri_foreslaa
-    and coalesce(pr.kategori, '') <> 'hjemmelaget'
-    and pr.navn !~* 'hjemme(laget|lagd|bakt)'
-    and (pr.ean is not null or exists (select 1 from pakning pk where pk.produkt_id = pr.id
-                                       and (pk.pris > 0 or pk.kvittering_id is not null)))
+    and not er_hjemmelaget(pr.id)
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'aktiv'
                     and (v.produkt_id = f.produkt_id or lower(v.navn) = lower(f.navn)))
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'fjernet'
@@ -103,8 +112,4 @@ grant execute on function aldri_foreslaa(uuid), oppdater_min_handleliste() to au
 
 -- De hjemmelagde rettene som allerede er foreslått, tas bort fra listen nå.
 update handleliste_vare v set status = 'fjernet'
-  from produkt pr
- where pr.id = v.produkt_id and v.status = 'aktiv' and v.kilde = 'forslag' and not v.avkrysset
-   and (coalesce(pr.kategori, '') = 'hjemmelaget' or pr.navn ~* 'hjemme(laget|lagd|bakt)'
-        or not (pr.ean is not null or exists (select 1 from pakning pk where pk.produkt_id = pr.id
-                                              and (pk.pris > 0 or pk.kvittering_id is not null))));
+ where v.status = 'aktiv' and v.kilde = 'forslag' and not v.avkrysset and v.produkt_id is not null and er_hjemmelaget(v.produkt_id);
