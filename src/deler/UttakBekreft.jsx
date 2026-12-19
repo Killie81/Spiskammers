@@ -11,10 +11,13 @@ import DatoFelt from './DatoFelt.jsx';
 export default function UttakBekreft({ pakning, lager, foto, husstand, metode, bildeSti, vis, onFerdig, onAvbryt }) {
   const [lagrer, setLagrer] = useState(false);
   const [egen, setEgen] = useState(null); // egen prosent fra glidebryteren
-  // Stykkvarer (bananer o.l.): antall stk av samme vare på samme sted.
-  const stk = pakning.stykkvis
-    ? (lager ? lager.filter((p) => p.produkt_id === pakning.produkt_id && p.sted === pakning.sted).length : pakning.antall || 1)
-    : 0;
+  // Stykkvarer (bananer o.l.) og flere like pakninger (Pepsi Max, sukker, raita): tas ut i antall, ikke prosent.
+  // Ved like pakninger registrerer dere en hver gang dere åpner en ny. «Angi mengde» bytter til prosent.
+  const like = Math.max(pakning.antall || 1, lager ? lager.filter((p) => p.produkt_id === pakning.produkt_id && p.sted === pakning.sted).length : 0);
+  const [mengdeModus, setMengdeModus] = useState(false);
+  const iAntall = pakning.stykkvis || (like > 1 && !mengdeModus);
+  const enhet = pakning.stykkvis ? 'stk' : 'pk';
+  const stk = iAntall ? like : 0;
   const [antallUt, setAntallUt] = useState(() => Math.max(1, Math.min(stk || 1, Number(foto?.antall_stk) || 1)));
   const a = Number(pakning.andel);
   const g = glassAndel(pakning.pakning_mengde, pakning.pakning_enhet, husstand.glass_ml);
@@ -74,7 +77,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
     try {
       const ider = await rpc('ta_ut_stk', { p_pakning: pakning.id, p_antall: n, p_type: type, p_metode: metode, p_bilde: bildeSti || null });
       await merkÅpnet(type);
-      const tekst = `${type === 'svinn' ? 'kastet' : 'tok'} ${ider.length} stk · ${stk - ider.length} igjen`;
+      const tekst = `${type === 'svinn' ? 'kastet' : 'tok'} ${ider.length} ${enhet} · ${stk - ider.length} igjen`;
       vis(`${pakning.navn}: ${tekst}`, async () => { for (const h of ider) await rpc('angre_hendelse', { p_hendelse: h }); });
       onFerdig();
     } catch (e) {
@@ -83,7 +86,7 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
     }
   }
 
-  if (pakning.stykkvis) {
+  if (iAntall) {
     return (
       <div className="kort bekreft">
         <div className="hode">
@@ -91,22 +94,23 @@ export default function UttakBekreft({ pakning, lager, foto, husstand, metode, b
             <h2>{pakning.navn}</h2>
             <p className="dempet">{[pakning.merke, stedNavn(pakning.sted)].filter(Boolean).join(' · ')} · <Holdbar dato={pakning.holdbarhet} type={pakning.dato_type} vare={pakning} /></p>
           </div>
-          <div className="nå stk"><b>{stk}</b><span>stk igjen</span></div>
+          <div className="nå stk"><b>{stk}</b><span>{enhet} igjen</span></div>
         </div>
         {hvemBoks}
-        <span className="etikett">Hvor mange tar du?</span>
+        <span className="etikett">{pakning.stykkvis ? 'Hvor mange tar du?' : 'Hvor mange pakker åpner eller tar du?'}</span>
         <div className="teller">
           <button type="button" aria-label="Færre" disabled={antallUt <= 1} onClick={() => setAntallUt(antallUt - 1)}>−</button>
           <b>{antallUt}</b>
           <button type="button" aria-label="Flere" disabled={antallUt >= stk} onClick={() => setAntallUt(antallUt + 1)}>+</button>
         </div>
         <button type="button" className="primær stor" disabled={låst} onClick={() => taUtStk(antallUt, 'forbruk')}>
-          Ta ut {antallUt} stk<small>{stk - antallUt} igjen etterpå</small>
+          Ta ut {antallUt} {enhet}<small>{stk - antallUt} igjen etterpå</small>
         </button>
         <div className="valg">
           {stk > 1 && antallUt !== stk && <button type="button" disabled={låst} onClick={() => taUtStk(stk, 'forbruk')}>Alle {stk}</button>}
           <button type="button" className="kastet" disabled={lagrer} onClick={() => taUtStk(antallUt, 'svinn')}>Kastet {antallUt}</button>
         </div>
+        {!pakning.stykkvis && <button type="button" className="lenke" onClick={() => setMengdeModus(true)}>Angi mengde i stedet</button>}
         {onAvbryt && <button type="button" className="lenke" onClick={onAvbryt}>Avbryt</button>}
       </div>
     );
