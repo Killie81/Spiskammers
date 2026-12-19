@@ -19,3 +19,7 @@ Se [docs/OPPSETT.md](docs/OPPSETT.md) for steg-for-steg-oppsett av Supabase, Ant
 - `supabase/functions/claude/` – serverfunksjonen som kaller Claude (vare, uttak, kvittering)
 - `src/sider/` – skjermene: Ta ut, Legg inn (vare og kvittering), Lager, Mer
 - `src/deler/` – felles deler, bl.a. bekreftelse av uttak med ett trykk
+
+## Versjon
+
+Versjonsnummeret øverst i appen (`src/versjon.js`) følger nummeret på pull requesten som gir endringen: v25 = PR #25. Øk det i hver PR.

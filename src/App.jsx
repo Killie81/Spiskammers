@@ -9,6 +9,7 @@ import Mer from './sider/Mer.jsx';
 import Kokebok from './sider/Kokebok.jsx';
 import Ikon from './deler/Ikon.jsx';
 import { vurderNyeVarer } from './vurdering.js';
+import { VERSJON } from './versjon.js';
 
 const FANER = [
   ['uttak', 'Ta ut', 'ut'],
@@ -91,6 +92,7 @@ export default function App() {
         </nav>
       </header>
       <main className="innhold">
+        <div className="versjon" aria-label={`Versjon ${VERSJON}`}>v{VERSJON}</div>
         {fane === 'uttak' && <Uttak {...felles} />}
         {fane === 'inn' && <Inn key={innModus} startModus={innModus} {...felles} />}
         {fane === 'handle' && <Handleliste {...felles} />}
