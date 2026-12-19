@@ -62,7 +62,7 @@ begin
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'aktiv'
                     and (v.produkt_id = pr.id or lower(v.navn) = lower(pr.navn)))
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'fjernet'
-                    and v.fjernet_tid > fra and (v.produkt_id = pr.id or lower(v.navn) = lower(pr.navn)));
+                    and coalesce(v.fjernet_tid, v.opprettet) > fra and (v.produkt_id = pr.id or lower(v.navn) = lower(pr.navn)));
   get diagnostics m = row_count; n := n + m;
 
   -- Forslag ut fra forbruket. Ikke hjemmelagde retter,
@@ -76,7 +76,7 @@ begin
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'aktiv'
                     and (v.produkt_id = f.produkt_id or lower(v.navn) = lower(f.navn)))
     and not exists (select 1 from handleliste_vare v where v.husstand_id = p_h and v.status = 'fjernet'
-                    and v.fjernet_tid > fra and (v.produkt_id = f.produkt_id or lower(v.navn) = lower(f.navn)));
+                    and coalesce(v.fjernet_tid, v.opprettet) > fra and (v.produkt_id = f.produkt_id or lower(v.navn) = lower(f.navn)));
   get diagnostics m = row_count; n := n + m;
 
   update husstand set liste_oppdatert = now() where id = p_h;
