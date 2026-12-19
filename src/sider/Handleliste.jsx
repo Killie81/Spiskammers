@@ -186,7 +186,8 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
     setVarer((vs) => vs.filter((x) => x.id !== v.id));
     const { error } = await supabase.from('handleliste_vare').update({ status: 'fjernet' }).eq('id', v.id);
     if (error) { vis(error.message); last(); return; }
-    vis(`${v.navn} fjernet`, async () => { await supabase.from('handleliste_vare').update({ status: 'aktiv' }).eq('id', v.id); last(); });
+    const tekst = v.kilde === 'manuell' ? `${v.navn} fjernet` : `${v.navn} fjernet – kommer ikke tilbake før neste handledag`;
+    vis(tekst, async () => { await supabase.from('handleliste_vare').update({ status: 'aktiv' }).eq('id', v.id); last(); });
   }
 
   async function fast(v) {
@@ -304,6 +305,9 @@ export default function Handleliste({ husstand, setHusstand, vis, gåTil }) {
           </select>
           <button type="button" className={v.kilde === 'fast' ? 'på' : ''} onClick={() => fast(v)}><Ikon navn="stjerne" størrelse={18} /> {v.kilde === 'fast' ? 'Fast' : 'Gjør fast'}</button>
           <button type="button" className="kastet" onClick={() => fjern(v)}><Ikon navn="kryss" størrelse={18} /> Fjern</button>
+          {v.kilde !== 'manuell' && <button type="button" onClick={async () => {
+            try { await rpc('aldri_foreslaa', { p_vare: v.id }); vis(`${v.navn} foreslås ikke mer`); last(); } catch (e) { vis(e.message); }
+          }}>Ikke foreslå igjen</button>}
           {iLager[v.id] && <button type="button" onClick={() => ikkeSamme(v)}>Ikke samme vare som {iLager[v.id].navn}</button>}
         </div>
       )}
