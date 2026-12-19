@@ -43,8 +43,10 @@ export default function Kvittering({ husstand, vis, gåTil }) {
         return {
           ...l, antall: Math.max(1, parseInt(l.antall, 10) || 1), kurv: kv || null,
           type: kv && l.type !== 'pose' && l.type !== 'pant' ? 'mat' : l.type,
-          lagringssted: kv?.lagringssted || l.lagringssted,
-          med: l.type === 'mat' || Boolean(kv),
+          // Varer som ikke er mat (tannkrem, toalettpapir, lyspærer o.l.) tas med som husholdning.
+          lagringssted: kv?.lagringssted || (l.type === 'ikke_mat' ? 'husholdning' : l.lagringssted),
+          kategori: l.type === 'ikke_mat' ? 'ikke_mat' : l.kategori,
+          med: l.type === 'mat' || l.type === 'ikke_mat' || Boolean(kv),
         };
       }));
       setFase('liste');
@@ -162,7 +164,11 @@ export default function Kvittering({ husstand, vis, gåTil }) {
         </div>
       )}
       {ikkeMat.length > 0 && (
-        <details><summary>Ikke mat: {ikkeMat.length} linjer (kan tas med)</summary><div className="linjer">{ikkeMat.map(rad)}</div></details>
+        <div className="ekstra">
+          <h3>Husholdning og annet ({ikkeMat.length})</h3>
+          <p className="dempet">Legges i Husholdning. Fjern haken på det som ikke skal registreres, f.eks. klær.</p>
+          <div className="linjer">{ikkeMat.map(rad)}</div>
+        </div>
       )}
       {ikkeFunnet.length > 0 && (
         <div className="ekstra kurv-ikke-funnet">
