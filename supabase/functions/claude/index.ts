@@ -17,7 +17,7 @@ const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
 type Kandidat = { id: string; navn: string; merke?: string | null; ean?: string | null; sted: string; andel: number; holdbarhet?: string | null };
 
 const STEDER = "fryser, kjoleskap, kjoleskap_kjeller (ekstra kjøleskap i kjelleren rundt jul), bod, skap, skuffe, husholdning (vaskemiddel, poser, folie, tørkerull o.l.)";
-const KATEGORIER = "drikke, meieri, kjott, fisk, frukt_gront, brod_bakst, torrvarer, hermetikk, frossen, palegg, sotsaker (sjokolade, godteri, chips, kjeks o.l.), hjemmelaget, annet";
+const KATEGORIER = "drikke, meieri, kjott, fisk, frukt_gront, brod_bakst, torrvarer, hermetikk, frossen, palegg, sotsaker (sjokolade, godteri, chips, kjeks o.l.), hjemmelaget, ikke_mat (tannkrem, toalettpapir, lyspærer, servietter, vaskemiddel, klær o.l.), annet";
 
 function idag() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Oslo" });
@@ -72,7 +72,7 @@ Dagens dato er ${idag()}.
 Regler:
 - Én linje per vare. Står samme vare flere ganger, slå dem sammen og øk antall.
 - Rabatter, kampanjer og "x for y" trekkes fra prisen på varen de gjelder og er ikke egne linjer.
-- Pant, bæreposer og varer som ikke er mat eller drikke tas med, men merkes med riktig type.
+- Pant, bæreposer og varer som ikke er mat eller drikke tas med, men merkes med riktig type. Hver linje på kvitteringen skal med, også tannkrem, toalettpapir, lyspærer, servietter, sokker og annet som ikke er mat: type "ikke_mat", kategori "ikke_mat", lagringssted "husholdning" og holdbarhet_dager null.
 - Stykkvarer: frukt og grønt som brukes ett og ett stykk (bananer, appelsiner, klementiner, epler, pærer, kiwi, avokado, sitroner o.l.) får stykkvis true, antall = antall stykker, pakning_mengde 1 og pakning_enhet "stk".
   Er de kjøpt i løsvekt eller nett, anslå antall stykker fra vekten (banan ca. 180 g, eple og pære ca. 180 g, appelsin ca. 200 g, klementin ca. 70 g, kiwi ca. 90 g, avokado ca. 200 g, sitron ca. 120 g).
 - Annen løsvekt (grønnsaker, ost i disk) får antall 1 og vekten som pakning_mengde i g.
